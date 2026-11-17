@@ -4,3 +4,5 @@ __pycache__/
 *.pyc
 outputs/
 .libero_cfg/
+results/
+wandb/
