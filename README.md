@@ -1,7 +1,7 @@
 # Does depth + camera motion help video deblurring?
 
 Compares RGB-only, +depth, +kinematics and +both variants of DAVIDE (ShiftNet+) on a blurred LIBERO dataset.
-Research questions: see `docs/CSC2529_Shengxiang_Yoonsu_Project_Proposal_final.pdf`. Running experiments: [RUN.md](RUN.md).
+Research questions: see `docs/CSC2529_Shengxiang_Yoonsu_Project_Proposal_final.pdf`.
 
 ## 1. Requirements
 
@@ -46,19 +46,73 @@ v2 adds camera-mount rotational shake to the same clips; see `datagen/README.md`
 
 ## 4. Run
 
+Always from the repo root, in `tmux`, with the build environment above active.
+
+### Train
 ```bash
-python -m src.train --opt src/config/rgb.yml --use_wandb
-python -m src.test  --opt src/config/rgb.yml --ckpt_path results/rgb_v2_in5_seed13/models/net_g_latest.pth
-python -m src.eval.metrics "results/*/*" blur:v1 blur:v2
+python -m src.train --opt src/config/rgb.yml --use_wandb              # -> results/rgb_v2_in5_seed13/
+python -m src.train --opt src/config/rgbd_kinfilm.yml --name rgbd_kinfilm_v1 --set dataset=v1
+```
+- Variants: `rgb`, `rgbd`, `rgb_kinfilm`, `rgbd_kinfilm` (`src/config/<variant>.yml`, each self-contained).
+- Defaults: dataset v2, seed 13, 5 frames in / 3 out, 192 crop, batch 2, 25k iterations (~3.3 h for rgb*, ~4.5 h for rgbd* on a 3090). Run one at a time.
+- `--name <name>` sets the run folder `results/<name>/`; default `<variant>_<dataset>_in<N>_seed<S>`.
+- `--set key=value ...` overrides any config key (nested ok), e.g. `--set dataset=v1 in_seq_length=7 out_seq_length=5`.
+- `--use_wandb` logs to project `csc2529-kinematics-deblur` (run `wandb login` once).
+- An interrupted run resumes when you re-run the same command. Every launch saves its resolved config to `results/<name>/config_<time>.yml` (re-run with `--opt <that file>`).
+- Always report the **last** checkpoint (`net_g_latest.pth`), never `net_g_best.pth`.
+
+### Evaluate
+```bash
+python -m src.eval.run --opt src/config/rgb.yml \
+    --ckpt_path results/rgb_v2_in5_seed13/models/net_g_latest.pth --output_dir results/rgb_v2_in5_seed13/eval --datasets v2
+python -m src.eval.run --compute_baseline_metrics --output_dir results/blur_input/eval     # blurred input as a reference
+```
+- Pass the same `--opt` / `--set` as in training. Runs on all 180 test clips of each dataset in `--datasets` (default `v1 v2`, cross-dataset evaluation allowed).
+- Writes to `--output_dir`: `per_frame_v1.csv`, `per_frame_v2.csv`, `results.txt` (mean PSNR / SSIM / LPIPS per dataset), `config_<d>.yml`.
+- `--save_frames` also keeps the restored PNGs in `<output_dir>/frames_<d>/` (needed for the visuals below).
+- **Main metric:** `psnr_masked` (rows 0-175, above the gripper). The blurred input already scores 28.6 dB on v2, so a model has to beat that.
+
+### Robustness (RQ4, test only, no retraining)
+Add perturbations with `--set` and give each its own `--output_dir`:
+```bash
+python -m src.eval.run --opt src/config/rgb_kinfilm.yml --datasets v2 \
+    --ckpt_path results/rgb_kinfilm_v2_in5_seed13/models/net_g_latest.pth \
+    --output_dir results/rgb_kinfilm_v2_in5_seed13/eval_kin_noise1 \
+    --set datasets.val.perturb.kinematics.noise_std=1
 ```
 
-Variants: `rgb`, `rgbd`, `rgb_kinfilm`, `rgbd_kinfilm` (`src/config/<variant>.yml`). Overrides, resuming, the per-RQ experiment grid, robustness tests and timings are all in [RUN.md](RUN.md).
+| key under `datasets.val.perturb.` | levels | variants |
+|---|---|---|
+| `kinematics.noise_std` (cm / deg) | 0.5, 1, 2 | `rgb_kinfilm`, `rgbd_kinfilm` |
+| `kinematics.scale` | 0, 0.5, 1.5 | `rgb_kinfilm`, `rgbd_kinfilm` |
+| `kinematics.sync_shift` (frames) | 1, 2, 4 | `rgb_kinfilm`, `rgbd_kinfilm` |
+| `depth.noise_std` (relative) | 0.05, 0.1, 0.2 | `rgbd`, `rgbd_kinfilm` |
+| `depth.hole_frac` | 0.1, 0.3, 0.5 | `rgbd`, `rgbd_kinfilm` |
+
+### Experiment grid (per research question)
+Train, then evaluate, every combination.
+
+| RQ | question | vary |
+|---|---|---|
+| RQ1 | do depth / kinematics help? | variant x `dataset` (v2, v1) |
+| RQ2 | does temporal context change the benefit? | variant x `in_seq_length` / `out_seq_length` (1/1 with `model_stride=0`, 3/1, 7/5; 5/3 is RQ1) |
+| RQ3 | where does each input help? | per-frame analysis of the RQ1 `per_frame_*.csv` (rotation fraction, depth, blur size) |
+| RQ4 | robustness to corrupted inputs | the perturbations above, on the RQ1 v2 models |
+| (opt.) | blurred depth | `rgbd`, `rgbd_kinfilm` with `--set variant=<v>_depthblur datasets.train.dataroots.depth=data/libero_blur_v2/train/depth_blur datasets.val.dataroots.depth=data/libero_blur_v2/test/depth_blur` |
+
+`out_seq_length` is always `in_seq_length - 2`, except 1/1 (single-frame deblurring: also `model_stride=0`).
+
+### Visuals
+```bash
+python -m src.eval.visualize results/rgb_v2_in5_seed13/eval/frames_v2 results/rgbd_kinfilm_v2_in5_seed13/eval/frames_v2 \
+    --n_clips 4 --video                     # -> outputs/vis/: strips + error maps + mp4s (needs --save_frames)
+```
 
 ## Layout
 
 | path | what |
 |---|---|
-| `src/` | training / testing entry points, configs, dataloader, models, `eval/` (metrics, visuals) |
+| `src/` | training / testing entry points, configs, dataloader, models, `eval/` (`run.py` = restore + metrics, `visualize.py`) |
 | `datagen/` | LIBERO blur dataset generator |
 | `third_party/` | DAVIDE-Benchmark, LIBERO (not tracked) |
-| `results/`, `outputs/` | checkpoints, restored frames, metrics, plots (not tracked) |
+| `results/`, `outputs/` | checkpoints, restored frames, metrics (not tracked) |

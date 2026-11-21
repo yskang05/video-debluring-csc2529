@@ -44,7 +44,7 @@ datasets:
       depth: data/libero_blur_${dataset}/test/depth
       kinematics: data/libero_blur_${dataset}/test/kinematics
     meta_info_file: data/libero_blur_${dataset}/meta_info_test.txt
-    n_frames_per_video: 24    # quick check during training; src/test.py uses full clips
+    n_frames_per_video: 24    # quick check during training; src.eval.run uses full clips
     cache_data: false
     pad_sequence: false       # the model reflect-pads clip ends instead (val.pad_seq)
     concat_frames_in_batch: false
@@ -108,7 +108,7 @@ val:
   use_TLC: false
   metrics:
     # full-frame metrics on the val subset, logged as metrics/<name>; psnr (first) picks net_g_best.
-    # Reported numbers (masked, full clips) come from src.eval.metrics.
+    # Reported numbers (masked, full clips) come from src.eval.run.
     psnr: {type: calculate_psnr, crop_border: 0, test_y_channel: false, mode: max}
     ssim: {type: calculate_ssim, crop_border: 0, test_y_channel: false, mode: max}
     lpips: {type: calculate_lpips, crop_border: 0, mode: min}   # src/models/model.py registers it

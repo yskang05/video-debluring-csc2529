@@ -12,7 +12,7 @@ _lpips_net: Optional[torch.nn.Module] = None
 
 
 def calculate_lpips(img1: np.ndarray, img2: np.ndarray, crop_border: int = 0) -> float:
-    """LPIPS (AlexNet, as in src/eval/metrics.py) between two uint8 HWC BGR images; lower is better.
+    """LPIPS (AlexNet, as in src/eval/run.py) between two uint8 HWC BGR images; lower is better.
 
     basicsr's validation passes BGR images (val.rgb2bgr: true); they are flipped to RGB here.
     Registered as `basicsr.metrics.calculate_lpips`, so `val.metrics` can use `type: calculate_lpips`.

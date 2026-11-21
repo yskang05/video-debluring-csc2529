@@ -6,7 +6,7 @@ Each experiment config (src/config/<variant>.yml) holds every parameter. Any key
 --name sets the run name (default: the config's `name`, <variant>_<dataset>_in<N>_seed<S>).
 --use_wandb logs to wandb (project `logger.wandb.project`); without it neither wandb nor tensorboard is written.
 Outputs: results/<name>/ (checkpoints, logs, config_<time>.yml = the exact config of each launch, val images;
-src.test later adds results/<name>/<tag>/ next to them) and results/tb_logger/<name>/ (tensorboard).
+src.eval.run later adds results/<name>/eval/ next to them) and results/tb_logger/<name>/ (tensorboard).
 """
 import argparse
 import copy

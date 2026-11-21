@@ -1,9 +1,9 @@
 """Qualitative comparisons: blur | run 1 | run 2 | ... | GT strips with |error| maps, and side-by-side mp4s.
 
 Usage (repo root), runs in display order (all on the same dataset):
-    python -m src.eval.visualize results/rgb_v2_in5_seed13/clean results/rgbd_kinfilm_v2_in5_seed13/clean \
+    python -m src.eval.visualize results/rgb_v2_in5_seed13/eval/frames_v2 results/rgbd_kinfilm_v2_in5_seed13/eval/frames_v2 \
         --n_clips 4 --n_frames 3 --video
-Picks the clips/frames where the LAST run beats the FIRST the most (from per_frame.csv; masked PSNR),
+Picks the clips/frames where the LAST run beats the FIRST the most (from per_frame_<d>.csv; masked PSNR),
 plus one typical frame per clip, unless --clips is given. Output: outputs/vis/<first>_vs_<last>/.
 """
 import argparse
@@ -17,7 +17,15 @@ import cv2
 import numpy as np
 import pandas as pd
 
-from src.eval.metrics import GRIPPER_ROW, parse_run
+from src.eval.run import GRIPPER_ROW
+
+
+def parse_run(frames_dir: str) -> dict:
+    """results/<name>/eval/frames_<d> (written by src.eval.run --save_frames) -> {run, dataset, csv}."""
+    frames_dir = osp.normpath(frames_dir)
+    ds = osp.basename(frames_dir).removeprefix("frames_")
+    parent = osp.dirname(frames_dir)
+    return dict(run=osp.basename(osp.dirname(parent)), dataset=ds, csv=osp.join(parent, f"per_frame_{ds}.csv"))
 
 Img = Annotated[np.ndarray, "H W 3"]  # uint8 BGR
 
@@ -53,7 +61,7 @@ def gripper_line(img: Img, row: int) -> Img:
 
 def pick(runs: list[str], n_clips: int, n_frames: int, clips: Optional[list[str]]) -> dict[str, list[int]]:
     """Clips/frames with the largest masked-PSNR gain of the last run over the first (+1 median frame each)."""
-    csvs = [osp.join(r, "per_frame.csv") for r in (runs[0], runs[-1])]
+    csvs = [parse_run(r)["csv"] for r in (runs[0], runs[-1])]
     if all(osp.exists(c) for c in csvs) and len(runs) > 1:
         a, b = (pd.read_csv(c)[["clip", "frame", "psnr_masked"]] for c in csvs)
         g = a.merge(b, on=["clip", "frame"], suffixes=("_a", "_b"))
@@ -105,8 +113,8 @@ def write_video(path: str, frames: list[Img], fps: int) -> None:
 def main() -> None:
     """Write comparison strips (PNG) and, with --video, side-by-side clips (mp4)."""
     ap = argparse.ArgumentParser()
-    ap.add_argument("runs", nargs="+", help="results/<name>/<tag> dirs, in display order")
-    ap.add_argument("--labels", nargs="*", default=None, help="column names (default: variant[/tag])")
+    ap.add_argument("runs", nargs="+", help="results/<name>/eval/frames_<d> dirs, in display order")
+    ap.add_argument("--labels", nargs="*", default=None, help="column names (default: run name)")
     ap.add_argument("--clips", nargs="*", default=None)
     ap.add_argument("--n_clips", type=int, default=4)
     ap.add_argument("--n_frames", type=int, default=3)
@@ -120,7 +128,7 @@ def main() -> None:
     metas = [parse_run(r) for r in a.runs]
     assert len({m["dataset"] for m in metas}) == 1, "all runs must be on the same dataset"
     root = a.data_root or f"data/libero_blur_{metas[0]['dataset']}/test"
-    names = a.labels or [m["variant"] + ("" if m["tag"] == "clean" else f"/{m['tag']}") for m in metas]
+    names = a.labels or [m["run"] for m in metas]
     out = a.out or osp.join("outputs", "vis", f"{metas[0]['run']}_vs_{metas[-1]['run']}")
     os.makedirs(out, exist_ok=True)
     read = lambda *p: cv2.imread(osp.join(*p))  # noqa: E731
