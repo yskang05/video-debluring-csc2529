@@ -11,7 +11,7 @@ The figures and summary CSVs are tracked here. The raw per-frame CSVs, checkpoin
 | `figures/c256_dblur.png` | 256 vs 192 training crop; sharp vs blurred depth (in5, 3 seeds) |
 | `figures/rq4_robustness.png` | RQ4: test-time noise / scale / sync on kinematics, noise / holes / blur on depth |
 | `qualitative/` | Strips and mp4s: blurred / RGB / RGB+K / RGB+D / RGB+D+K / GT, with error maps |
-| `results/*.csv` | Per-run means and mean ± std summaries. `CSC2529-Final_filled.xlsx` is the team sheet, filled in |
+| `tables/` | Per-run means and mean ± std CSVs, plus `CSC2529-Final_filled.xlsx` (the team sheet with every result filled in) |
 | `scripts/` | Plot scripts and `run_all.sh` (robustness evals on the local 3090, conda env `davide_owen`) |
 | `cluster/killarney/` | Slurm job scripts. Workdir: `/scratch/owensun/deblur_2026-11-17` |
 
