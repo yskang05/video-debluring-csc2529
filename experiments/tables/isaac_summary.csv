@@ -1,0 +1,19 @@
+model,scene,psnr,std,ssim,lpips,n
+Blurred input,isaac_kitchen_with_orange_v2,30.6524,,,,1
+Blurred input,isaac_lightwheel_toyroom_v2,28.4365,,,,1
+Blurred input,isaaclab_stack_v2,27.9178,,,,1
+RGB (192),isaac_kitchen_with_orange_v2,28.7434,0.5254,0.8297,0.1745,3
+RGB (192),isaac_lightwheel_toyroom_v2,28.179,0.2335,0.8401,0.1735,3
+RGB (192),isaaclab_stack_v2,30.1408,0.1795,0.8983,0.1624,3
+RGB (256),isaac_kitchen_with_orange_v2,29.321,0.3237,0.8415,0.1639,3
+RGB (256),isaac_lightwheel_toyroom_v2,28.1229,0.1083,0.8407,0.1738,3
+RGB (256),isaaclab_stack_v2,30.2032,0.0143,0.8993,0.1589,3
+RGB+D+K (192),isaac_kitchen_with_orange_v2,32.3647,0.2762,0.8946,0.0914,3
+RGB+D+K (192),isaac_lightwheel_toyroom_v2,28.0607,0.4016,0.8473,0.1568,3
+RGB+D+K (192),isaaclab_stack_v2,30.092,0.0742,0.8972,0.1519,3
+RGB+D+K (256),isaac_kitchen_with_orange_v2,32.112,0.2175,0.8906,0.0942,3
+RGB+D+K (256),isaac_lightwheel_toyroom_v2,27.8973,0.4791,0.8481,0.1578,3
+RGB+D+K (256),isaaclab_stack_v2,30.0403,0.1502,0.8981,0.1512,3
+RGB+D+K blurred depth (256),isaac_kitchen_with_orange_v2,32.1003,0.1158,0.8851,0.1113,3
+RGB+D+K blurred depth (256),isaac_lightwheel_toyroom_v2,29.0364,0.0626,0.8512,0.1574,3
+RGB+D+K blurred depth (256),isaaclab_stack_v2,30.7581,0.0869,0.903,0.1519,3
