@@ -64,18 +64,18 @@ python -m src.train --opt src/config/rgbd_kinfilm.yml --name rgbd_kinfilm_v1 --s
 ### Evaluate
 ```bash
 python -m src.eval.run --opt src/config/rgb.yml \
-    --ckpt_path results/rgb_v2_in5_seed13/models/net_g_latest.pth --output_dir results/rgb_v2_in5_seed13/eval --datasets v2
+    --ckpt_path results/rgb_v2_in5_seed13/models/net_g_latest.pth --output_dir results/rgb_v2_in5_seed13/eval --datasets data/libero_blur_v2/test
 python -m src.eval.run --compute_baseline_metrics --output_dir results/blur_input/eval     # blurred input as a reference
 ```
-- Pass the same `--opt` / `--set` as in training. Runs on all 180 test clips of each dataset in `--datasets` (default `v1 v2`, cross-dataset evaluation allowed).
-- Writes to `--output_dir`: `per_frame_v1.csv`, `per_frame_v2.csv`, `results.txt` (mean PSNR / SSIM / LPIPS per dataset), `config_<d>.yml`.
+- Pass the same `--opt` / `--set` as in training. `--datasets` takes folders that hold `gt/ blur/ depth/ kinematics/` (default `data/libero_blur_v1/test data/libero_blur_v2/test`; cross-dataset evaluation allowed); anything else stops with an error. The clip list `meta_info_test.txt` is read from that folder or its parent.
+- Writes to `--output_dir`, with `<d>` = dataset name (e.g. `libero_blur_v2`): `per_frame_<d>.csv`, `results.txt` (mean PSNR / SSIM / LPIPS per dataset), `config_<d>.yml`.
 - `--save_frames` also keeps the restored PNGs in `<output_dir>/frames_<d>/` (needed for the visuals below).
 - **Main metric:** `psnr_masked` (rows 0-175, above the gripper). The blurred input already scores 28.6 dB on v2, so a model has to beat that.
 
 ### Robustness (RQ4, test only, no retraining)
 Add perturbations with `--set` and give each its own `--output_dir`:
 ```bash
-python -m src.eval.run --opt src/config/rgb_kinfilm.yml --datasets v2 \
+python -m src.eval.run --opt src/config/rgb_kinfilm.yml --datasets data/libero_blur_v2/test \
     --ckpt_path results/rgb_kinfilm_v2_in5_seed13/models/net_g_latest.pth \
     --output_dir results/rgb_kinfilm_v2_in5_seed13/eval_kin_noise1 \
     --set datasets.val.perturb.kinematics.noise_std=1
@@ -88,6 +88,28 @@ python -m src.eval.run --opt src/config/rgb_kinfilm.yml --datasets v2 \
 | `kinematics.sync_shift` (frames) | 1, 2, 4 | `rgb_kinfilm`, `rgbd_kinfilm` |
 | `depth.noise_std` (relative) | 0.05, 0.1, 0.2 | `rgbd`, `rgbd_kinfilm` |
 | `depth.hole_frac` | 0.1, 0.3, 0.5 | `rgbd`, `rgbd_kinfilm` |
+
+### Unseen scenes (Isaac Sim, test only, no retraining)
+Extra test sets rendered with Isaac Sim's RTX renderer, using the same camera and blur recipe as LIBERO (20 fps, 2 ms substeps averaged in linear space, Franka hand in view). Pass their folders to `--datasets`:
+
+| folder (`--datasets`) | scene | motion | clips × frames |
+|---|---|---|---|
+| `data/isaac_kitchen_with_orange_v{1,2}/test` | LeIsaac *Kitchen with Orange* | LIBERO test trajectories (20 of 180) | 20 × 1144 |
+| `data/isaac_lightwheel_toyroom_v{1,2}/test` | LeIsaac *Lightwheel Toyroom* | the same 20 LIBERO trajectories | 20 × 1144 |
+| `data/isaaclab_stack_v{1,2}/test` | Isaac Lab Franka cube-stack table | Isaac Lab's 10 human stacking demos (new motion) | 10 × 842 |
+
+Use only the version that matches the checkpoint's training data:
+```bash
+python -m src.eval.run --opt src/config/rgbd_kinfilm.yml \
+    --ckpt_path results/rgbd_kinfilm_v2_in5/models/net_g_latest.pth \
+    --datasets data/isaac_kitchen_with_orange_v2/test data/isaac_lightwheel_toyroom_v2/test data/isaaclab_stack_v2/test \
+    --output_dir results/rgbd_kinfilm_v2_in5/eval_isaac
+python -m src.eval.run --compute_baseline_metrics \
+    --datasets data/isaac_kitchen_with_orange_v2/test data/isaac_lightwheel_toyroom_v2/test data/isaaclab_stack_v2/test \
+    --output_dir results/blur_input/eval_isaac                                              # blurred input as a reference
+```
+- Same `--datasets` folders as for LIBERO; LIBERO and Isaac sets can be mixed in one run. Outputs are labelled by the dataset name, e.g. `per_frame_isaac_kitchen_with_orange_v2.csv`.
+- To regenerate the data (env `isaac`: `pip install "isaacsim[all,extscache]==5.1.0" --extra-index-url https://pypi.nvidia.com`, Python 3.11), see the docstrings of `datagen/gen_isaac_blur.py` (LeIsaac scenes, in `data/isaac_scenes/`) and `datagen/gen_isaac_stack_blur.py` (demos in `data/isaaclab_stack/dataset.hdf5`).
 
 ### Experiment grid (per research question)
 Train, then evaluate, every combination.
@@ -104,7 +126,7 @@ Train, then evaluate, every combination.
 
 ### Visuals
 ```bash
-python -m src.eval.visualize results/rgb_v2_in5_seed13/eval/frames_v2 results/rgbd_kinfilm_v2_in5_seed13/eval/frames_v2 \
+python -m src.eval.visualize results/rgb_v2_in5_seed13/eval/frames_libero_blur_v2 results/rgbd_kinfilm_v2_in5_seed13/eval/frames_libero_blur_v2 \
     --n_clips 4 --video                     # -> outputs/vis/: strips + error maps + mp4s (needs --save_frames)
 ```
 
@@ -113,6 +135,6 @@ python -m src.eval.visualize results/rgb_v2_in5_seed13/eval/frames_v2 results/rg
 | path | what |
 |---|---|
 | `src/` | training / testing entry points, configs, dataloader, models, `eval/` (`run.py` = restore + metrics, `visualize.py`) |
-| `datagen/` | LIBERO blur dataset generator |
+| `datagen/` | LIBERO blur dataset generator; `gen_isaac_blur.py` / `gen_isaac_stack_blur.py` for the Isaac Sim unseen-scene test sets |
 | `third_party/` | DAVIDE-Benchmark, LIBERO (not tracked) |
 | `results/`, `outputs/` | checkpoints, restored frames, metrics (not tracked) |

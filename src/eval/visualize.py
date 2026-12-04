@@ -1,7 +1,7 @@
 """Qualitative comparisons: blur | run 1 | run 2 | ... | GT strips with |error| maps, and side-by-side mp4s.
 
 Usage (repo root), runs in display order (all on the same dataset):
-    python -m src.eval.visualize results/rgb_v2_in5_seed13/eval/frames_v2 results/rgbd_kinfilm_v2_in5_seed13/eval/frames_v2 \
+    python -m src.eval.visualize results/rgb_v2_in5_seed13/eval/frames_libero_blur_v2 results/rgbd_kinfilm_v2_in5_seed13/eval/frames_libero_blur_v2 \
         --n_clips 4 --n_frames 3 --video
 Picks the clips/frames where the LAST run beats the FIRST the most (from per_frame_<d>.csv; masked PSNR),
 plus one typical frame per clip, unless --clips is given. Output: outputs/vis/<first>_vs_<last>/.
@@ -127,7 +127,8 @@ def main() -> None:
 
     metas = [parse_run(r) for r in a.runs]
     assert len({m["dataset"] for m in metas}) == 1, "all runs must be on the same dataset"
-    root = a.data_root or f"data/libero_blur_{metas[0]['dataset']}/test"
+    ds = metas[0]["dataset"]  # folder name from src.eval.run, e.g. libero_blur_v2 (older runs: v2)
+    root = a.data_root or next(r for r in (f"data/{ds}/test", f"data/libero_blur_{ds}/test") if osp.isdir(r))
     names = a.labels or [m["run"] for m in metas]
     out = a.out or osp.join("outputs", "vis", f"{metas[0]['run']}_vs_{metas[-1]['run']}")
     os.makedirs(out, exist_ok=True)

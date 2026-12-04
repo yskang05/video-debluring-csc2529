@@ -1,13 +1,15 @@
-"""Restore the val clips with a checkpoint and measure PSNR / SSIM / LPIPS, on one or more datasets (v1, v2).
+"""Restore the val clips with a checkpoint and measure PSNR / SSIM / LPIPS, on one or more dataset folders.
 
 Usage (repo root), with the same --opt/--set as training:
     python -m src.eval.run --opt src/config/rgb.yml \
         --ckpt_path results/rgb_v2_in5_seed13/models/net_g_latest.pth --output_dir results/rgb_v2_in5_seed13/eval
-    ... --datasets v2 --save_frames          # only v2, and keep the restored PNGs (needed for src.eval.visualize)
+    ... --datasets data/libero_blur_v2/test --save_frames   # only v2, and keep the restored PNGs (for src.eval.visualize)
     python -m src.eval.run --compute_baseline_metrics --output_dir results/blur_input/eval    # the blurred input as a "model"
 RQ4 perturbations: add e.g. `--set datasets.val.perturb.kinematics.noise_std=1` and pick another --output_dir.
 
-Each dataset `<d>` runs the model on data/libero_blur_<d>/test (cross-dataset evaluation is allowed). Writes
+--datasets takes folders holding gt/ blur/ depth/ kinematics/ (default data/libero_blur_v1/test data/libero_blur_v2/test;
+also unseen-scene sets such as data/isaac_kitchen_with_orange_v2/test; cross-dataset evaluation is allowed); the clip list
+meta_info_test.txt is read from the folder or its parent. `<d>` = dataset name, e.g. libero_blur_v2. Writes
     <output_dir>/per_frame_<d>.csv    per-frame metrics (full frame and above the gripper), joined with blur size / depth
     <output_dir>/results.txt          mean metrics, one line per dataset
     <output_dir>/config_<d>.yml       the exact config + command; <output_dir>/frames_<d>/<clip>/*.png with --save_frames
@@ -86,6 +88,27 @@ def frame_info(root: str, clip: str, idx: np.ndarray, row: int) -> pd.DataFrame:
                              rot_frac=rot / (rot + trans + 1e-8), depth_median_m=depth))
 
 
+DATA_DIRS = ("gt", "blur", "depth", "kinematics")  # needed for inference + metrics (frame_info reads depth / kinematics)
+
+
+def dataset_root(dataset: str) -> tuple[str, str]:
+    """(data folder, meta_info file, label) of a `--datasets` entry, e.g. data/libero_blur_v2/test.
+
+    The folder must hold gt/ blur/ depth/ kinematics/ directly; the clip list meta_info_test.txt is taken from the
+    folder or its parent. Label = the dataset's name (parent folder for .../test), e.g. libero_blur_v2."""
+    root = osp.normpath(dataset)
+    missing = [d for d in DATA_DIRS if not osp.isdir(osp.join(root, d))]
+    if missing:
+        raise SystemExit(f"--datasets {dataset}: missing {', '.join(m + '/' for m in missing)} "
+                         f"(pass the folder that holds {' '.join(d + '/' for d in DATA_DIRS)}, e.g. data/libero_blur_v2/test)")
+    meta = next((m for m in (osp.join(root, "meta_info_test.txt"), osp.join(osp.dirname(root), "meta_info_test.txt"))
+                 if osp.isfile(m)), None)
+    if meta is None:
+        raise SystemExit(f"--datasets {dataset}: no meta_info_test.txt in {root} or its parent")
+    label = osp.basename(osp.dirname(root)) if osp.basename(root) == "test" else osp.basename(root)
+    return root, meta, label
+
+
 def make_model(a: argparse.Namespace, dataset: str, name: str):
     """Build the dataset (full val clips of `dataset`) and the model with the checkpoint weights."""
     import basicsr.data
@@ -103,7 +126,12 @@ def make_model(a: argparse.Namespace, dataset: str, name: str):
                     (basicsr.models._model_modules, model)):
         if m not in mods:
             mods.append(m)
-    resolved = load_options(a.opt, [*a.overrides, f"name={name}", f"dataset={dataset}"])
+    root, meta_file, label = dataset_root(dataset)
+    resolved = load_options(a.opt, [*a.overrides, f"name={name}"])
+    val = resolved["datasets"]["val"]  # point the val paths at the dataset folder (the config's train data is unused)
+    val["dataroots"] = {k: osp.join(root, k) for k in val["dataroots"]}
+    val["meta_info_file"] = meta_file
+    val["name"] = label
     opt = parse(copy.deepcopy(resolved), is_train=False)
     opt.update(dist=False, rank=0, world_size=1)
     opt["path"]["pretrain_network_g"] = a.ckpt_path
@@ -116,19 +144,19 @@ def make_model(a: argparse.Namespace, dataset: str, name: str):
 
 def evaluate_dataset(a: argparse.Namespace, dataset: str, name: str, lpips_net: torch.nn.Module,
                      device: str) -> pd.DataFrame:
-    """Per-frame metrics of the model (or of the blurred input) on data/libero_blur_<dataset>/test."""
+    """Per-frame metrics of the model (or of the blurred input) on <dataset root>/test (see dataset_root)."""
     from src.options import save_config
 
-    root = f"data/libero_blur_{dataset}/test"
+    root, _, label = dataset_root(dataset)
     if a.compute_baseline_metrics:
         clips = sorted(os.listdir(osp.join(root, "gt")))[:a.max_clips]
-        meta = dict(run="blur_input", variant="blur_input", dataset=dataset, in_len=0, seed=0)
+        meta = dict(run="blur_input", variant="blur_input", dataset=label, in_len=0, seed=0)
     else:
         data, net, resolved = make_model(a, dataset, name)
-        save_config(resolved, osp.join(a.output_dir, f"config_{dataset}.yml"),
+        save_config(resolved, osp.join(a.output_dir, f"config_{label}.yml"),
                     shlex.join(["python", "-m", "src.eval.run", *sys.argv[1:]]))
         clips = range(len(data) if a.max_clips is None else min(a.max_clips, len(data)))
-        meta = dict(run=name, variant=str(resolved["variant"]), dataset=dataset,
+        meta = dict(run=name, variant=str(resolved["variant"]), dataset=label,
                     in_len=int(resolved["in_seq_length"]), seed=int(resolved["manual_seed"]))
     frames = []
     for n, c in enumerate(clips):
@@ -147,15 +175,15 @@ def evaluate_dataset(a: argparse.Namespace, dataset: str, name: str, lpips_net: 
             names, clip = [osp.basename(str(p)) for p in keys["gt_path"]], keys["folder"]
             if a.save_frames:
                 for t, f in enumerate(names):
-                    os.makedirs(osp.join(a.output_dir, f"frames_{dataset}", clip), exist_ok=True)
-                    cv2.imwrite(osp.join(a.output_dir, f"frames_{dataset}", clip, f),
+                    os.makedirs(osp.join(a.output_dir, f"frames_{label}", clip), exist_ok=True)
+                    cv2.imwrite(osp.join(a.output_dir, f"frames_{label}", clip, f),
                                 (pred[t].permute(1, 2, 0).cpu().numpy()[..., ::-1] * 255).round().astype(np.uint8))
             net.clean_tensors()
         idx = np.array([int(f[:-4]) for f in names])
         m = frame_metrics(pred, gt, lpips_net, a.gripper_row)
         df = pd.DataFrame(dict(clip=clip, frame=idx, **m))
         frames.append(pd.concat([df, frame_info(root, clip, idx, a.gripper_row)], axis=1))
-        print(f"[{dataset} {n + 1}/{len(clips)}] {clip}: {len(idx)} frames, masked PSNR {m['psnr_masked'].mean():.2f}",
+        print(f"[{label} {n + 1}/{len(clips)}] {clip}: {len(idx)} frames, masked PSNR {m['psnr_masked'].mean():.2f}",
               flush=True)
     df = pd.concat(frames, ignore_index=True)
     for k, v in reversed(list(meta.items())):
@@ -170,7 +198,9 @@ def main() -> None:
     ap.add_argument("--set", nargs="*", default=[], dest="overrides")
     ap.add_argument("--ckpt_path", help="generator weights, e.g. results/<name>/models/net_g_latest.pth")
     ap.add_argument("--output_dir", required=True, help="e.g. results/<name>/eval")
-    ap.add_argument("--datasets", nargs="+", default=["v1", "v2"], choices=["v1", "v2"])
+    ap.add_argument("--datasets", nargs="+", default=["data/libero_blur_v1/test", "data/libero_blur_v2/test"],
+                    help="folders holding gt/ blur/ depth/ kinematics/, e.g. data/libero_blur_v2/test "
+                         "data/isaac_kitchen_with_orange_v2/test")
     ap.add_argument("--name", default=None, help="run name written to the csv (default: the run folder of --ckpt_path)")
     ap.add_argument("--compute_baseline_metrics", action="store_true", help="evaluate the blurred input instead of a model")
     ap.add_argument("--save_frames", action="store_true", help="also save the restored PNGs (for src.eval.visualize)")
@@ -189,12 +219,13 @@ def main() -> None:
     device = "cuda" if torch.cuda.is_available() else "cpu"
     lpips_net = lpips.LPIPS(net="alex", verbose=False).to(device).eval()
 
-    lines = [f"{'dataset':<10}{'frames':>8}" + "".join(f"{c:>14}" for c in METRIC_COLS)]
+    lines = [f"{'dataset':<30}{'frames':>8}" + "".join(f"{c:>14}" for c in METRIC_COLS)]
     for d in a.datasets:
         df = evaluate_dataset(a, d, name, lpips_net, device)
+        d = dataset_root(d)[2]
         df.to_csv(osp.join(a.output_dir, f"per_frame_{d}.csv"), index=False)
         m = df[METRIC_COLS].mean()
-        lines.append(f"{d:<10}{len(df):>8}" + "".join(f"{m[c]:>14.4f}" for c in METRIC_COLS))
+        lines.append(f"{d:<30}{len(df):>8}" + "".join(f"{m[c]:>14.4f}" for c in METRIC_COLS))
         with open(osp.join(a.output_dir, "results.txt"), "w") as f:  # rewritten after each dataset
             f.write("\n".join(lines) + "\n")
     print("\n".join(lines), f"\n-> {a.output_dir}")
