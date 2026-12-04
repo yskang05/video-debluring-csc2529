@@ -6,3 +6,10 @@ outputs/
 .libero_cfg/
 results/
 wandb/
+checkpoints/
+report/*.aux
+report/*.log
+report/*.bbl
+report/*.blg
+report/*.out
+report/*.brf

@@ -1,0 +1,160 @@
+POSTER PRESENTATION SCRIPT: Kinematics and Depth Conditioned Video Deblurring for Robot Cameras
+Owen (Shengxiang) Sun and Yoonsu Kang. Poster session: Wed Dec 2, 9-11am, Bahen Atrium.
+Matches CSC2529-FinalPoster_v1.pptx (2 columns: Motivation / Related Work / References on the left;
+New Technique / Experimental Results on the right).
+
+Hard limit is 4:00. This script runs about 3:30 at a relaxed pace (about 520 spoken words).
+[brackets] mean point at the poster. "O:" is Owen speaking, "Y:" is Yoonsu.
+Suggested split: Owen does the motivation and the dataset; Yoonsu does the architecture and the results.
+Swap freely. Whoever presents alone just reads all of it.
+
+All numbers are PSNR in dB, averaged over 3 training seeds, on the held-out LIBERO test scenes. The robot
+gripper is always sharp, so it's excluded from scoring. The models use 5 input frames unless stated.
+
+====================================================================================================
+0. HOOK  (~20 s)   [Fig 1, bottom of the Motivation box]
+====================================================================================================
+O: Hi! I'm Owen, this is Yoonsu.
+   [Fig 1 left] This is what a robot's wrist camera sees while the arm is moving: nearby objects get
+   smeared. [Fig 1 right] And this is our model's output.
+   A robot knows two things an ordinary camera doesn't: how the camera moved during the exposure,
+   from its kinematics, and how far away things are, from depth.
+   Our question: does giving a deblurring network that information actually help?
+
+====================================================================================================
+1. MOTIVATION + RELATED WORK  (~30 s)   [Motivation text, then the Related Work box]
+====================================================================================================
+O: Blur on a robot is very structured. Rotation blurs the whole image, while translation blurs near
+   objects the most, and wrist cameras are always close to objects.
+   A network that only sees RGB has to guess both the camera motion and the scene geometry from
+   blurry pixels. A robot is calibrated, so it already has both.
+   [Related Work] Prior work uses one or the other, or single images only: SADeblur uses robot
+   velocity, Qin et al. use pose and depth on single images, GyroDVD uses gyroscopes.
+   DAVIDE uses depth for video deblurring, and it's our backbone.
+   We combine depth and full 6-DoF camera motion for video.
+
+====================================================================================================
+2. DATASET  (~30 s)   [Synthetic Blur Dataset text + the render -> average diagram + Depth/Blurred/GT]
+====================================================================================================
+O: There is no real dataset with sharp ground truth, depth and the exact camera motion during the
+   exposure, so we built one.
+   We replay LIBERO robot demonstrations in simulation, speed up the arm, and add random camera shake.
+   [diagram] For each blurry frame we render 13 to 99 sharp images across a 25 to 50 ms exposure
+   and average them, which is how a real sensor integrates light.
+   [three thumbnails] So every frame comes with depth, the blurred input, the sharp ground truth, and
+   the 6-DoF camera motion. That's about 2,200 training clips, and the test clips come from
+   kitchen, living-room and study scenes never seen in training.
+
+====================================================================================================
+3. ARCHITECTURE  (~40 s)   [architecture diagram, trace left to right]
+====================================================================================================
+Y: We build on Shift-Net, a strong video deblurring network, with DAVIDE's depth fusion.
+   [middle row] Blurred RGB frames go through stacked U-Nets, multi-frame feature fusion, and more
+   U-Nets, which predict a residual added back onto the input.
+   [green band] A parallel depth encoder feeds depth features into the RGB stream through DaT blocks,
+   using cross-attention and feature modulation.
+   [orange band] Our addition is the kinematics branch. An MLP encodes the 6-DoF camera motion and
+   injects it with FiLM, a per-channel scale and shift of the RGB features.
+   Each branch can be switched on or off, which gives four variants with the same backbone and data:
+   RGB, RGB-D, RGB-K and RGB-K-D.
+
+====================================================================================================
+4. RESULTS  (~75 s)   [Experimental Results: 1, then 2, then 3]
+====================================================================================================
+Y: [1. bar charts] First, the effect of each modality. The dashed line is the blurry input, at 28.6 dB.
+   RGB-only gets 31.7. Depth adds the most, 1.1 dB. Kinematics adds 0.6.
+   Both together reach 33.1 dB, 1.4 dB over RGB-only, and SSIM follows the same order.
+   So both signals help, and they add up.
+
+   [2. line plot] Second, temporal context. More input frames help every variant,
+   and the ordering never changes.
+   The gap between RGB-only and RGB-K-D stays about 1.4 dB from 3 to 7 frames. DAVIDE found the
+   depth benefit fades with more frames, and we don't see that.
+   In fact, RGB-K-D with 3 frames beats RGB-only with 7.
+
+   [3. qualitative, LIBERO] Here's what that looks like. [point at the shelf] RGB-only smears the
+   shelf slats into waves. Adding depth recovers the edges and the shape, and adding kinematics on
+   top restores the texture.
+
+   [3. Isaac, right side] Finally, generalization. These are completely unseen Isaac Sim scenes with
+   a different renderer and new objects, and this cube-stacking task even has brand-new robot motion.
+   On this frame, RGB-K-D gives 26.3 dB vs 23.8 for RGB-only. Some blur remains, but the cube
+   shapes come back.
+
+====================================================================================================
+5. TAKEAWAY  (~15 s)   [Discussion box]
+====================================================================================================
+O: Bottom line: information a robot already has, its motion and depth, makes video deblurring
+   clearly better. Depth helps most, kinematics adds on top, the gain holds as you add frames, and
+   it carries over to unseen scenes. Happy to take questions!
+
+Approximate total: 3:30.
+
+====================================================================================================
+SHORT VERSION  (if they say "you have 1 minute")
+====================================================================================================
+Robots know their own motion and the scene depth, so we asked whether giving those to a video
+deblurring network helps. We built a simulated robot-wrist-camera blur dataset with depth and 6-DoF
+exposure motion, and added a FiLM kinematics branch to a depth-aware video deblurring network.
+Depth plus kinematics gives +1.4 dB over RGB-only, consistently from 3 to 7 frames, and it carries
+over to unseen Isaac Sim scenes.
+
+====================================================================================================
+LIKELY QUESTIONS (short answers; the numbers aren't on the poster but are ready if asked)
+====================================================================================================
+Q: Does it hold across all the unseen scenes, or just this frame?
+A: We tested three unseen scenes. On the cube-stack scene shown here, every model beats the blurry
+   input by 2 to 3 dB. The biggest win is a dark kitchen: RGB-only actually makes the image worse than the input,
+   while RGB-K-D gains about 2.8 dB over RGB.
+   On a toy-room with very fine wood grain, nothing beats the input in PSNR, though the perceptual
+   metric (LPIPS) still improves.
+   The model trained on realistically blurred depth was the most consistent across scenes.
+
+Q: Why simulation, not real data?
+A: We need pixel-perfect sharp ground truth, depth, and the exact motion during the exposure.
+   A real setup can't give all three, and simulation also lets us control the blur.
+   A real robot is the obvious next step.
+
+Q: What if depth or kinematics are noisy?
+A: Honest answer: models trained on clean inputs are fragile. 5% depth noise pushes RGB-D below
+   the blurry input, and 1 cm / 1 degree of motion error hurts RGB-K about as much.
+   Training on realistically blurred depth costs about 0.7 dB in-domain, but it generalizes best.
+   Noise augmentation during training is the fix we'd try next.
+
+Q: Rotation vs. translation?
+A: LIBERO wrist motion is mostly translation, which is why we added camera shake. Gains grow with
+   blur size, and depth helps less for far-away scenes, as physics predicts. The two motion types
+   are hard to separate cleanly in our data.
+
+Q: Why FiLM rather than a physics-based per-pixel blur map?
+A: FiLM is simple, cheap, and plugs into any backbone. Projecting the camera motion through depth
+   into per-pixel blur vectors is the natural next step.
+
+Q: Why does the output show N-2 frames?
+A: The model takes N blurry frames and restores the middle N-2. The edge frames lack neighbours on
+   one side, so they serve as context only.
+
+Q: Why is the bottom of the frame ignored in the metrics?
+A: The gripper fingers move with the camera, so they're always sharp and would inflate every score.
+
+Q: Compute?
+A: 58 models, about 3 hours each on one L40S GPU (Killarney cluster). 3 seeds per configuration;
+   the seed std is under 0.1 dB, so the gaps you see are real.
+
+====================================================================================================
+POSTER FIXES BEFORE PRINTING (quick)
+====================================================================================================
+Must fix:
+- "Synthetic Blur Dataset": "random camera motion nose" -> "noise".
+- Reference [3] is the wrong paper. The text describes GyroDVD, which is Rim et al., "Gyro-based Deep
+  Video Deblurring", CVPR 2026 (as in our proposal). [3] currently cites Yang et al. 2025, a
+  single-image paper.
+Nice to have:
+- The Depth / Blurred / GT thumbnails under the dataset text look almost identical at poster
+  distance. Swap in a frame with stronger blur.
+- The depth maps in "3. Qualitative results" (2nd image in the LIBERO row, middle image in the Isaac
+  row) have no label. The "Input" label sits between the RGB and depth images. Label them
+  "Input" and "Depth".
+- Discussion: "unseen frames rendered in Isaac Lab" -> "unseen scenes rendered in Isaac Sim/Lab".
+- One small caption under the bar charts: "PSNR on held-out LIBERO scenes, mean ± std over 3 seeds,
+  gripper region excluded".

@@ -1,0 +1,5 @@
+clip: libero_90__KITCHEN_SCENE3_turn_on_the_stove__demo_9
+frame: 72
+models: 5 input frames, seed 13, LIBERO v2 test
+masked PSNR (dB): blur 21.78 | rgb 20.80 | rgb_k 22.08 | rgb_d 25.07 | rgb_k_d 25.75
+depth: sharp mid-exposure depth (model input), inferno, near = bright; range 9.5-15.2 cm (1-99th percentile of the scene above the gripper; the gripper is clipped to the brightest colour)

@@ -8,7 +8,7 @@ R = "outputs/robustness"
 RUN = {"rgb": "rgb_data-v2_in-5frames", "rgb_kinfilm": "rgb-k_data-v2_in-5frames", "rgbd": "rgb-d_data-v2_in-5frames",
        "rgbd_kinfilm": "rgbd-k_data-v2_in-5frames"}
 V = {"rgb": ("RGB", "#2a78d6"), "rgb_kinfilm": ("RGB+K", "#eb6834"), "rgbd": ("RGB+D", "#1baf7a"), "rgbd_kinfilm": ("RGB+D+K", "#eda100")}
-psnr = lambda v, t: pd.read_csv(f"{R}/{RUN[v]}/{t}/per_frame_v2.csv").psnr_masked.mean()
+psnr = lambda v, t: pd.read_csv(glob.glob(f"{R}/{RUN[v]}/{t}/per_frame_*v2.csv")[0]).psnr_masked.mean()
 clean = {v: psnr(v, "clean") for v in V}
 P = [("kin_noise", [0, 0.5, 1, 2], "kinematics noise std (cm / deg)", ["rgb_kinfilm", "rgbd_kinfilm"], "rgb"),
      ("kin_scale", [0, 0.5, 1, 1.5], "kinematics scale (1 = correct, 0 = zeroed)", ["rgb_kinfilm", "rgbd_kinfilm"], "rgb"),

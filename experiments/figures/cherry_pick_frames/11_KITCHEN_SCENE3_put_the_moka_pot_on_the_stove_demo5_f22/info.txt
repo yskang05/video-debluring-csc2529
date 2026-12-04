@@ -1,0 +1,5 @@
+clip: libero_90__KITCHEN_SCENE3_put_the_moka_pot_on_the_stove__demo_5
+frame: 22
+models: 5 input frames, seed 13, LIBERO v2 test
+masked PSNR (dB): blur 24.97 | rgb 29.12 | rgb_k 30.01 | rgb_d 33.27 | rgb_k_d 33.59
+depth: sharp mid-exposure depth (model input), inferno, near = bright; range 14.5-31.0 cm (1-99th percentile of the scene above the gripper; the gripper is clipped to the brightest colour)

@@ -1,0 +1,5 @@
+clip: libero_90__KITCHEN_SCENE3_put_the_frying_pan_on_the_stove__demo_7
+frame: 44
+models: 5 input frames, seed 13, LIBERO v2 test
+masked PSNR (dB): blur 21.15 | rgb 23.81 | rgb_k 25.73 | rgb_d 30.91 | rgb_k_d 32.34
+depth: sharp mid-exposure depth (model input), inferno, near = bright; range 7.0-15.3 cm (1-99th percentile of the scene above the gripper; the gripper is clipped to the brightest colour)

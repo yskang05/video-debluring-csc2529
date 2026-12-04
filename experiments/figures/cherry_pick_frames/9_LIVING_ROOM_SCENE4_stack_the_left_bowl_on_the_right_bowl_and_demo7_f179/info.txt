@@ -1,0 +1,5 @@
+clip: libero_90__LIVING_ROOM_SCENE4_stack_the_left_bowl_on_the_right_bowl_and_place_them_in_the_tray__demo_7
+frame: 179
+models: 5 input frames, seed 13, LIBERO v2 test
+masked PSNR (dB): blur 25.61 | rgb 27.67 | rgb_k 29.11 | rgb_d 31.64 | rgb_k_d 32.43
+depth: sharp mid-exposure depth (model input), inferno, near = bright; range 14.6-24.7 cm (1-99th percentile of the scene above the gripper; the gripper is clipped to the brightest colour)

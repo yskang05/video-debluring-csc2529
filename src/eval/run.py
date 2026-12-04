@@ -71,11 +71,9 @@ def read_rgb(paths: list[str], device: str) -> Images:
 
 
 def run_name_from_ckpt(ckpt_path: str) -> str:
-    """results/<name>/models/net_g_<iter>.pth -> <name>; exits if the path does not have that layout."""
-    models_dir = osp.dirname(osp.abspath(ckpt_path))
-    if osp.basename(models_dir) != "models":
-        raise SystemExit(f"cannot infer the run name from {ckpt_path} (not .../<name>/models/...): pass --name")
-    return osp.basename(osp.dirname(models_dir))
+    """Run name of a checkpoint: results/<name>/models/net_g_<iter>.pth or checkpoints/<name>/net_g_<iter>.pth -> <name>."""
+    d = osp.dirname(osp.abspath(ckpt_path))
+    return osp.basename(osp.dirname(d)) if osp.basename(d) == "models" else osp.basename(d)
 
 
 def frame_info(root: str, clip: str, idx: np.ndarray, row: int) -> pd.DataFrame:
@@ -91,7 +89,7 @@ def frame_info(root: str, clip: str, idx: np.ndarray, row: int) -> pd.DataFrame:
 DATA_DIRS = ("gt", "blur", "depth", "kinematics")  # needed for inference + metrics (frame_info reads depth / kinematics)
 
 
-def dataset_root(dataset: str) -> tuple[str, str]:
+def dataset_root(dataset: str) -> tuple[str, str, str]:
     """(data folder, meta_info file, label) of a `--datasets` entry, e.g. data/libero_blur_v2/test.
 
     The folder must hold gt/ blur/ depth/ kinematics/ directly; the clip list meta_info_test.txt is taken from the
@@ -129,7 +127,9 @@ def make_model(a: argparse.Namespace, dataset: str, name: str):
     root, meta_file, label = dataset_root(dataset)
     resolved = load_options(a.opt, [*a.overrides, f"name={name}"])
     val = resolved["datasets"]["val"]  # point the val paths at the dataset folder (the config's train data is unused)
-    val["dataroots"] = {k: osp.join(root, k) for k in val["dataroots"]}
+    # every input is read from <root>/<key>; --depth_dir swaps the depth folder (e.g. depth_blur for blurred depth),
+    # since a --set override of datasets.val.dataroots.depth would be replaced here
+    val["dataroots"] = {k: osp.join(root, a.depth_dir if k == "depth" else k) for k in val["dataroots"]}
     val["meta_info_file"] = meta_file
     val["name"] = label
     opt = parse(copy.deepcopy(resolved), is_train=False)
@@ -204,6 +204,8 @@ def main() -> None:
     ap.add_argument("--name", default=None, help="run name written to the csv (default: the run folder of --ckpt_path)")
     ap.add_argument("--compute_baseline_metrics", action="store_true", help="evaluate the blurred input instead of a model")
     ap.add_argument("--save_frames", action="store_true", help="also save the restored PNGs (for src.eval.visualize)")
+    ap.add_argument("--depth_dir", default="depth",
+                    help="depth sub-folder of each dataset: depth (sharp, mid-exposure) or depth_blur (exposure average)")
     ap.add_argument("--gripper_row", type=int, default=GRIPPER_ROW)
     ap.add_argument("--max_clips", type=int, default=None, help="for smoke tests")
     a = ap.parse_args()

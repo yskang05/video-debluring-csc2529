@@ -1,0 +1,434 @@
+% CSC2529 final project report -- CVPR 2026 template (camera-ready mode).
+% Build: tectonic -X compile main.tex   (or: latexmk -pdf main.tex)
+\documentclass[10pt,twocolumn,letterpaper]{article}
+\usepackage[pagenumbers]{cvpr}
+\input{preamble}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{microtype}
+\definecolor{cvprblue}{rgb}{0.21,0.49,0.74}
+\usepackage[pagebackref,breaklinks,colorlinks,allcolors=cvprblue]{hyperref}
+\def\paperID{CSC2529}
+\def\confName{CVPR}
+\def\confYear{2026}
+
+\newcommand{\rgb}{RGB}
+\newcommand{\rgbk}{RGB-K}
+\newcommand{\rgbd}{RGB-D}
+\newcommand{\rgbkd}{RGB-K-D}
+\newcommand{\pmm}[1]{{\scriptsize$\pm$#1}}
+\setlength{\abovecaptionskip}{4pt}
+
+\title{Kinematics and Depth Conditioned Video Deblurring for Robot Cameras}
+
+\author{Shengxiang Sun\qquad Yoonsu Kang\\
+University of Toronto\\
+{\tt\small \{owen.sun, yoonsu.kang\}@mail.utoronto.ca}}
+
+\begin{document}
+\maketitle
+
+% =====================================================================================================
+\begin{abstract}
+Wrist-mounted robot cameras move quickly during manipulation, so the nearby objects they observe are often motion blurred.
+Unlike an ordinary camera, a robot knows how its camera moved during each exposure (from forward kinematics) and how far away the scene is (from an RGB-D sensor).
+For a static scene these two signals determine the blur at every pixel, yet video deblurring networks must infer both from the blurry pixels alone.
+We study whether giving a deblurring network this information helps.
+We build a simulated wrist-camera blur dataset from LIBERO robot demonstrations, with sharp ground truth, metric depth and the exact 6-DoF camera trajectory during every exposure.
+On a depth-aware video deblurring network (Shift-Net with DAVIDE's depth fusion) we add a lightweight kinematics branch that injects the exposure-time motion through FiLM, adding only 1\% parameters.
+Across 58 trained models, depth and kinematics are complementary: together they improve PSNR by 1.4\,dB over RGB-only deblurring (LPIPS $-23\%$), the gain does not shrink from 3 to 7 input frames, kinematics helps most when blur is rotational, and the improvement carries over to unseen Isaac Sim scenes.
+We also find that models trained on clean sensor data are fragile to realistic depth and motion errors.
+\end{abstract}
+
+% =====================================================================================================
+\section{Introduction}
+\label{sec:intro}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/teaser.pdf}
+  \caption{\textbf{Deblurring a robot wrist-camera frame.}
+  An RGB-only video deblurring network (Shift-Net~\cite{li2023shiftnet}) has to guess the camera motion and the scene geometry from the blurry pixels.
+  Giving the same network the depth map and the camera motion during the exposure (\rgbkd) recovers the shape of the handle.
+  PSNR is computed above the always-sharp gripper (\cref{sec:setup}).}
+  \label{fig:teaser}
+\end{figure}
+
+Motion blur is a common failure mode of robot vision.
+A wrist-mounted camera moves with the end effector, so it translates and rotates during every reach and grasp, and because it looks at objects a few centimetres away, even moderate arm speeds smear the image by tens of pixels.
+Visuomotor policies increasingly rely on such wrist views~\cite{chi2023diffusion}, and blur degrades exactly the close-range details (handles, rims, edges) that grasping needs.
+Similar problems arise in mobile robots, where blur lowers detection accuracy~\cite{yu2026sadeblur}, and on drones, whose fast manoeuvres and vibrations degrade video~\cite{hu2025uav}.
+
+Learning-based video deblurring~\cite{su2017deep,wang2019edvr,chan2022basicvsrpp,liang2024vrt,li2023shiftnet} restores sharp frames from a short window of blurry ones, using only RGB.
+A robot, however, knows more about how its images were formed.
+Joint encoders and forward kinematics give the 6-DoF pose of the camera at any time, and an RGB-D sensor gives the depth of the scene.
+For a static scene, the blur at a pixel is fully determined by the camera trajectory during the exposure, the pixel's depth and the intrinsics.
+Rotation shifts all pixels by about the same amount regardless of depth, while translation moves a pixel inversely proportionally to its depth, so nearby objects blur most and blur varies across the image.
+A network that sees only RGB must infer both the motion and the geometry from degraded pixels.
+
+Prior work uses part of this information.
+Motion-aided methods use gyroscopes or robot velocity~\cite{joshi2010imu,mustaniemi2019gyro,rim2026gyrodvd,yu2026sadeblur} but not measured depth, so they cannot model depth-dependent translational blur.
+DAVIDE~\cite{torres2024davide} conditions video deblurring on depth but not on camera motion, and found that depth helps less as more frames are used.
+Methods that combine pose and depth are single-image~\cite{qin2026pose} or use sparse depth with inter-frame motion~\cite{feng2023sparse}.
+It is therefore not clear how dense depth and synchronised exposure-time 6-DoF motion \emph{jointly} affect multi-frame deblurring for robot cameras.
+
+
+We answer this question with a controlled study.
+We generate a synthetic wrist-camera blur dataset from LIBERO~\cite{liu2023libero} demonstrations (\cref{fig:datagen}) with exact depth and exposure-time camera trajectories, and train one video deblurring backbone with four input combinations: RGB only, RGB with kinematics (\rgbk), RGB with depth (\rgbd) and all three (\rgbkd).
+Our contributions are:
+\begin{itemize}
+  \item A blur-generation pipeline and dataset for robot wrist cameras (2{,}420 clips, 168k frames) that provides sharp frames, metric depth and the 6-DoF camera motion during every exposure, plus three test sets rendered in unseen Isaac Sim scenes.
+  \item A kinematics branch for a depth-aware video deblurring network: an MLP embeds the exposure-time motion and modulates the features through zero-initialised FiLM~\cite{perez2018film}, adding 32k parameters (1\%).
+  \item A study over 58 trained models (3 seeds per configuration) of the effect of each modality, temporal context, motion type, sensor errors and scene shift.
+  Depth and kinematics are complementary (+1.4\,dB together), the gain is constant from 3 to 7 input frames, kinematics helps most for rotational blur, and depth helps most for large blur on near objects.
+  The gains carry over to unseen scenes, but models trained on clean inputs are fragile to depth noise and motion errors.
+\end{itemize}
+Our study is limited to simulation and to static scenes in which only the camera moves (apart from slowly moving manipulated objects); we discuss these limitations in \cref{sec:discussion}.
+
+% =====================================================================================================
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Video deblurring.}
+Early learning-based deblurring trained CNNs on blurry/sharp pairs synthesised by averaging high-frame-rate video~\cite{nah2017deep,su2017deep}; real capture rigs later provided more realistic pairs~\cite{rim2020realblur}.
+Video methods exploit neighbouring frames through alignment and fusion: deformable alignment in EDVR~\cite{wang2019edvr}, recurrent propagation in BasicVSR++~\cite{chan2022basicvsrpp} and attention in VRT~\cite{liang2024vrt}.
+Shift-Net~\cite{li2023shiftnet} replaces explicit alignment with cheap grouped spatial-temporal shifts and reaches state-of-the-art quality at low cost; we use it as our backbone.
+All of these methods see only RGB and must infer the blur from the images.
+Classical work showed that camera shake causes spatially varying blur that a single kernel cannot model~\cite{whyte2012nonuniform}; with depth and 6-DoF motion this spatial variation is known.
+
+\paragraph{Motion-sensor-aided deblurring.}
+Inertial measurements constrain the blur kernel: Joshi \etal~\cite{joshi2010imu} used gyroscopes and accelerometers in classical deconvolution, and Mustaniemi \etal~\cite{mustaniemi2019gyro} fed gyroscope-derived blur fields to a CNN.
+GyroDVD~\cite{rim2026gyrodvd}, the closest motion-conditioned video method, combines gyroscope rotation with translation estimated from the images, but uses neither measured depth nor ground-truth translation.
+For robots, SADeblur~\cite{yu2026sadeblur} conditions single-image deblurring on robot speed, and Hu \etal~\cite{hu2025uav} use motion cues for UAV video.
+Gyroscopes measure rotation well but give no information about translational blur, which depends on depth; a robot arm knows its full 6-DoF camera trajectory, which is what we use.
+
+\paragraph{Depth-aware deblurring.}
+Because translational blur scales with inverse depth, depth and blur can be estimated jointly~\cite{hu2014joint}.
+DAVIDE~\cite{torres2024davide}, the closest related work, conditions Shift-Net on depth from a phone's LiDAR through depth-aware fusion blocks, and reports that depth improves restoration but that the benefit decreases with longer temporal context.
+Feng \etal~\cite{feng2023sparse} use sparse depth and IMU data to estimate inter-frame motion for video enhancement, and Qin \etal~\cite{qin2026pose} use 6-DoF pose and depth for single images.
+We extend DAVIDE's depth-aware network with exposure-time 6-DoF kinematics, which gives the network the motion part of the blur that depth alone does not provide, and study the two signals jointly for multi-frame deblurring.
+
+% =====================================================================================================
+\section{Method}
+\label{sec:method}
+
+\subsection{Image formation}
+\label{sec:formation}
+Let $\mathbf{T}_t(\tau)\in SE(3)$ be the camera-to-world pose at time $\tau$ within the exposure of frame $t$, which lasts $\Delta$ seconds and is centred at $\tau_t$.
+The blurry frame is the time average of the sharp irradiance $L$ seen by the moving camera, followed by the camera response $g$ (sRGB encoding):
+\begin{equation}
+  B_t = g\!\left(\frac{1}{\Delta}\int_{\tau_t-\Delta/2}^{\tau_t+\Delta/2} L\big(\mathbf{T}_t(\tau)\big)\,d\tau\right)
+      \approx g\!\left(\frac{1}{E}\sum_{e=1}^{E} g^{-1}(I_{t,e})\right),
+  \label{eq:blur}
+\end{equation}
+where $I_{t,e}$ are $E$ sharp renders at evenly spaced sub-exposure times.
+The sharp target is $S_t = I(\mathbf{T}_t(\tau_t))$, the frame at mid-exposure.
+For a static scene, a pixel $\mathbf{x}$ with depth $d=D_t(\mathbf{x})$ at mid-exposure moves during the exposure to
+\begin{equation}
+  \mathbf{x}(\tau) = \pi\!\left(\mathbf{K}\,\mathbf{R}_\tau^{\top}\big(d\,\mathbf{K}^{-1}\tilde{\mathbf{x}} - \mathbf{t}_\tau\big)\right),
+  \label{eq:flow}
+\end{equation}
+where $(\mathbf{R}_\tau,\mathbf{t}_\tau)=\mathbf{T}_t(\tau_t)^{-1}\mathbf{T}_t(\tau)$ is the camera motion relative to mid-exposure, $\mathbf{K}$ the intrinsics, $\tilde{\mathbf{x}}$ homogeneous coordinates and $\pi$ the perspective division.
+For small motions the displacement is approximately $f\,\boldsymbol{\omega}_\perp + (f/d)\,\mathbf{t}_\perp$ (focal length $f$, rotation vector $\boldsymbol{\omega}$, perpendicular components): rotational blur is independent of depth, while translational blur grows as $1/d$.
+\Cref{eq:flow} shows that depth $D_t$ and the exposure-time motion $\{(\mathbf{R}_\tau,\mathbf{t}_\tau)\}$ determine the blur; a robot measures both.
+
+\subsection{Dataset}
+\label{sec:dataset}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/datagen.pdf}
+  \caption{\textbf{Blur synthesis.} We replay LIBERO demonstrations in MuJoCo and render the wrist camera at every 2\,ms physics substep inside each 25--50\,ms exposure. The blurry frame is the mean of these 13--99 renders in linear intensity space; the render at mid-exposure is the sharp ground truth, and the camera poses at the substeps give the exposure-time kinematics.}
+  \label{fig:datagen}
+\end{figure}
+\paragraph{Rendering.}
+We replay the teleoperation demonstrations of all five LIBERO~\cite{liu2023libero} suites in MuJoCo~\cite{todorov2012mujoco} via robosuite~\cite{zhu2020robosuite}, rendering the $256{\times}256$ wrist camera (\texttt{eye\_in\_hand}) at every physics substep (500\,Hz).
+To produce a range of blur levels, each clip is assigned a speed-up $s\sim\mathcal{U}[1,4]$ (the robot executes the demonstration $s\times$ faster than the teleoperator) and an exposure duty cycle $\delta\sim\mathcal{U}[0.5,1]$.
+The video runs at 20\,fps, so a frame spans $25s$ substeps and the exposure covers $E=\mathrm{round}(25 s\delta)\in[13,99]$ of them, \ie $\Delta = 25$--$50$\,ms.
+The blurry frame follows \cref{eq:blur} with $g$ the sRGB curve; the sharp frame and metric depth are rendered at mid-exposure (\cref{fig:datagen}).
+We also store the depth averaged over the exposure (``blurred depth''), which mimics a depth sensor that integrates over the same exposure.
+
+\paragraph{Kinematics.}
+For each frame we store the camera pose at $J{=}9$ evenly spaced times in the exposure relative to the mid-exposure camera, $(\mathbf{R}_j,\mathbf{t}_j)$, as a translation and a rotation vector, $\mathbf{k}_t=[\mathbf{t}_j,\ \log(\mathbf{R}_j)]_{j=1}^{9}\in\mathbb{R}^{54}$, in centimetres and degrees so that both halves have similar magnitudes.
+On a real robot this is computed from joint encoders, forward kinematics and the hand-eye calibration.
+
+\paragraph{Splits and statistics.}
+LIBERO wrist motion is dominated by translation (median rotational blur 1.7\,px vs.\ 9.2\,px translational on the test set).
+To also cover rotational blur, as caused by vibrations or an imperfect camera mount, the second version of the dataset (v2, used for all models) adds a camera-mount shake: a sum of three random sinusoids (2--12\,Hz) with an amplitude of up to $5^\circ$.
+This raises the median blur from 9.4 to 14.4\,px and the median rotational share of the blur from 16\% to 45\%.
+The training set has 2{,}240 clips (154k frames) and the test set 180 clips (13.5k frames) from four scenes never seen in training (two kitchens, a living room and a study).
+The median scene depth is 0.26\,m.
+
+\paragraph{Unseen-scene test sets.}
+To test generalisation beyond LIBERO's renderer and assets, we render three test sets in Isaac Sim with its RTX renderer, using the same camera mount, timing model and v2 shake.
+\emph{Kitchen} and \emph{Toyroom} replay 20 LIBERO test trajectories (1{,}144 frames each) in two new photorealistic scenes, so only the appearance changes.
+\emph{Cube stack} uses the 10 human teleoperation demonstrations of the Isaac Lab~\cite{mittal2023orbit} Franka cube-stacking task (842 frames), so both the scene and the motion are new.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/architecture.pdf}
+  \caption{\textbf{Architecture.} The backbone is Shift-Net~\cite{li2023shiftnet} with DAVIDE's depth fusion~\cite{torres2024davide}.
+  Blurry frames pass through two feature-extraction stages (stacks of U-Nets with grouped spatial shifts), a multi-frame fusion stage with grouped spatial-temporal shifts (GSTS) and restoration U-Nets that predict a residual for the $N-2$ centre frames.
+  A parallel depth encoder injects depth features through depth-aware fusion blocks (DaT, fed by grouped spatial shift (GSS) depth features).
+  Our kinematics branch (top) embeds each frame's exposure-time camera motion with an MLP and applies FiLM after both fusion sites.
+  Removing either branch gives the \rgbk, \rgbd\ and \rgb\ variants with otherwise identical networks.}
+  \label{fig:arch}
+\end{figure*}
+
+\subsection{Network}
+\label{sec:network}
+\paragraph{Backbone.}
+We use the Shift-Net+ variant of DAVIDE~\cite{torres2024davide}, a depth-aware version of Shift-Net~\cite{li2023shiftnet} (\cref{fig:arch}).
+The network takes $N$ consecutive blurry frames $B_{t-s},\dots,B_{t+s}$ and restores the $N-2$ centre frames.
+Two per-frame feature-extraction stages, built from stacked U-Nets~\cite{ronneberger2015unet} with grouped spatial shifts, are followed by a multi-frame fusion stage whose grouped spatial-temporal shifts exchange information across frames, and by restoration U-Nets whose output is added to the blurry input.
+For depth, a parallel encoder processes the depth maps (metric, clamped to $[0,1]$\,m) and fuses them into the RGB stream after each feature-extraction stage and in the fusion stage through DAVIDE's depth-aware transformer (DaT) blocks, which combine cross-attention between RGB and depth features with feature modulation.
+We use DAVIDE's hyper-parameters (16 processing and 64 multi-frame RGB features, 48 multi-frame depth features), giving 3.05M parameters for \rgb\ and 4.17M for \rgbd.
+
+\paragraph{Kinematics branch.}
+For each input frame, an MLP $h$ (two linear layers of width 128 with GELU) embeds the kinematics, $\mathbf{e}_t = h(\mathbf{k}_t)$.
+After each of the two feature-extraction stages (after depth fusion when depth is used), the features $\mathbf{F}_t$ of frame $t$ are modulated channel-wise:
+\begin{equation}
+  \mathbf{F}_t \leftarrow \mathbf{F}_t \odot \big(1 + \boldsymbol{\gamma}(\mathbf{e}_t)\big) + \boldsymbol{\beta}(\mathbf{e}_t),
+  \label{eq:film}
+\end{equation}
+where $\boldsymbol{\gamma},\boldsymbol{\beta}$ are a linear projection of $\mathbf{e}_t$, separate for the two sites.
+We initialise this projection to zero, so a kinematics-conditioned model starts out identical to the model without kinematics and can only gain from the extra input.
+The branch adds 31.8k parameters (+1\%).
+Because the conditioning is global per frame, it tells the network the shape and extent of the camera motion; the network must still combine it with depth or image content to obtain per-pixel blur.
+
+\subsection{Training and implementation}
+\label{sec:impl}
+All variants share the same data, schedule and hyper-parameters.
+We train for 25k iterations with an L1 loss, batch size 2, AdamW (learning rate $3{\times}10^{-4}$, $\beta=(0.9,0.99)$) with cosine decay to $10^{-7}$, mixed precision and gradient clipping at 1.
+Unless stated otherwise, inputs are $N{=}5$ frames, training uses random $192{\times}192$ crops, and no flips or rotations are applied because they would make the image motion inconsistent with the kinematics.
+At test time, the network runs on full $256{\times}256$ frames over entire clips, with reflection padding at the clip ends so that every frame is restored with exactly $N$ frames of context.
+Each configuration is trained with seeds 10, 13 and 17 and we report the mean and standard deviation; we always use the last checkpoint.
+In total we trained 58 models, mostly on NVIDIA L40S GPUs of the Killarney cluster (2--4\,h each).
+The code builds on the DAVIDE benchmark implementation (BasicSR).
+
+% =====================================================================================================
+\section{Experimental Setup}
+\label{sec:setup}
+\paragraph{Metrics.}
+We report PSNR, SSIM~\cite{wang2004ssim} and LPIPS (AlexNet)~\cite{zhang2018lpips} between restored and sharp frames, averaged over all test frames.
+The gripper fingers occupy the bottom 31\% of every wrist-camera frame and move rigidly with the camera, so they are always sharp and would inflate every score.
+We therefore compute all metrics on image rows 0--175 (above the gripper).
+On the v2 test set, the blurry input itself scores 28.61\,dB PSNR, 0.892 SSIM and 0.155 LPIPS.
+
+\paragraph{Baselines and variants.}
+The RGB-only Shift-Net+ (\rgb) is our main baseline; \rgbd\ is equivalent to DAVIDE~\cite{torres2024davide} trained on our data, and \rgbk\ isolates the kinematics branch.
+All four variants share the backbone, data and training schedule, so differences are due to the inputs alone.
+
+\paragraph{Research questions.}
+We ask: (\textbf{RQ1}) how much does each modality contribute; (\textbf{RQ2}) how does the number of input frames ($N\in\{3,5,7\}$) affect their contribution; (\textbf{RQ3}) do the gains depend on motion characteristics, \ie blur size, rotation versus translation and scene depth; (\textbf{RQ4}) how sensitive are the models to sensor errors and to realistic (blurred) depth; and (\textbf{RQ5}) do the gains transfer to unseen scenes?
+
+% =====================================================================================================
+\section{Results}
+\label{sec:results}
+
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{4.5pt}
+  \begin{tabular}{@{}llccc@{}}
+    \toprule
+    $N$ & Inputs & PSNR (dB) $\uparrow$ & SSIM $\uparrow$ & LPIPS $\downarrow$ \\
+    \midrule
+    -- & Blurry input & 28.61 & 0.892 & 0.155 \\
+    \midrule
+    \multirow{4}{*}{3} & \rgb   & 31.26\pmm{.07} & 0.919 & 0.106 \\
+                       & \rgbk  & 31.70\pmm{.04} & 0.924 & 0.095 \\
+                       & \rgbd  & 32.38\pmm{.03} & 0.932 & 0.089 \\
+                       & \rgbkd & \textbf{32.65}\pmm{.11} & \textbf{0.934} & \textbf{0.082} \\
+    \midrule
+    \multirow{4}{*}{5} & \rgb   & 31.66\pmm{.05} & 0.924 & 0.092 \\
+                       & \rgbk  & 32.27\pmm{.05} & 0.930 & 0.081 \\
+                       & \rgbd  & 32.77\pmm{.02} & 0.935 & 0.080 \\
+                       & \rgbkd & \textbf{33.07}\pmm{.05} & \textbf{0.939} & \textbf{0.071} \\
+    \midrule
+    \multirow{4}{*}{7} & \rgb   & 31.83\pmm{.12} & 0.925 & 0.088 \\
+                       & \rgbk  & 32.45\pmm{.07} & 0.932 & 0.077 \\
+                       & \rgbd  & 32.93\pmm{.06} & 0.937 & 0.073 \\
+                       & \rgbkd & \textbf{33.29}\pmm{.09} & \textbf{0.941} & \textbf{0.066} \\
+    \bottomrule
+  \end{tabular}
+  \caption{\textbf{Effect of each modality and of the number of input frames $N$} on the LIBERO v2 test set (unseen scenes).
+  Mean (and PSNR standard deviation) over 3 seeds; metrics above the gripper.
+  Kinematics (K) and depth (D) each improve every metric, and together they give the best results for every $N$.}
+  \label{tab:main}
+\end{table}
+
+\subsection{Effect of each modality (RQ1)}
+\Cref{tab:main} shows that each signal helps and that the two are complementary.
+With five input frames, RGB-only deblurring improves the blurry input by 3.05\,dB.
+Kinematics adds 0.61\,dB, depth adds 1.11\,dB, and both together add 1.41\,dB (33.07\,dB), while LPIPS drops from 0.092 to 0.071 ($-23\%$).
+The seed standard deviations (at most 0.12\,dB) are an order of magnitude smaller than these gaps, and the ranking \rgb\,<\,\rgbk\,<\,\rgbd\,<\,\rgbkd\ holds in PSNR and SSIM for every seed and every $N$ (in LPIPS, \rgbk\ and \rgbd\ swap for one seed).
+Depth is the stronger signal; it gives the per-pixel geometry that determines translational blur (\cref{eq:flow}), which dominates in our data.
+Kinematics adds 0.30\,dB even on top of depth, because depth alone does not say how the camera moved.
+
+\Cref{fig:qual_libero} shows typical differences.
+The RGB-only model leaves ghosting and distorts thin structures, such as the slats of the crate (second row), into wavy shapes.
+Kinematics reduces the residual blur along the motion direction, and depth restores straight object boundaries; \rgbkd\ recovers both the structure and the texture.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/qualitative_libero.pdf}
+  \caption{\textbf{Qualitative results on the LIBERO v2 test set} (unseen scenes, $N{=}5$, seed 13).
+  The depth column shows the depth input (bright = near).
+  RGB-only deblurring leaves ghosting (mug, plate) and warps the crate slats; depth restores straight boundaries, and adding kinematics further sharpens texture along the motion direction.
+  PSNR is computed above the gripper.}
+  \label{fig:qual_libero}
+\end{figure*}
+
+\subsection{Effect of temporal context (RQ2)}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/rq2_frames.pdf}
+  \caption{\textbf{PSNR vs.\ number of input frames} (mean $\pm$ std over 3 seeds). More frames help every variant, and the gap between \rgb\ and \rgbkd\ stays at about 1.4\,dB.}
+  \label{fig:rq2}
+\end{figure}
+More input frames help every variant (\cref{fig:rq2}): from 3 to 7 frames, \rgb\ improves by 0.57\,dB and \rgbkd\ by 0.64\,dB.
+Unlike DAVIDE~\cite{torres2024davide}, who found that the benefit of depth decreases with longer context, the gain of \rgbkd\ over \rgb\ does not shrink (1.39, 1.41 and 1.46\,dB for $N=3,5,7$), and neither does the gain of depth alone (1.12, 1.11, 1.10\,dB).
+More frames let an RGB-only network average out blur from neighbouring views, but they do not reveal metric geometry or the exact motion during each exposure, which is what the extra signals provide.
+As a result, \rgbkd\ with 3 frames is 0.82\,dB better than \rgb\ with 7 frames, so the extra inputs can replace temporal context and reduce latency.
+
+\subsection{Effect of motion characteristics (RQ3)}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/rq3_analysis.pdf}
+  \caption{\textbf{Where do depth and kinematics help?} Gain in PSNR over \rgb\ ($N{=}5$).
+  (a) Seed-13 models trained on v2, tested on v1 (no mount shake, mostly translational blur) and on v2.
+  (b--d) Per-frame gains on v2, averaged over 3 seeds and binned by the frame's blur extent, the share of the blur caused by rotation, and the median scene depth.
+  Depth helps most for large blur and near scenes; kinematics helps most when the blur is rotational.}
+  \label{fig:rq3}
+\end{figure*}
+We hypothesised that kinematics helps mostly under rotation and depth mostly under translation of nearby objects.
+\Cref{fig:rq3} bins the per-frame gains by properties of the true motion, which we know exactly in simulation.
+\emph{Blur size} (b): the gain of depth grows steadily from 0.44\,dB for frames with less than 5\,px of blur to 2.10\,dB above 30\,px, whereas the gain of kinematics stays at 0.5--0.7\,dB.
+\emph{Rotation} (c): the gain of kinematics doubles from 0.44\,dB when less than 20\% of the blur is rotational to 0.90\,dB when more than 80\% is, which supports the first half of our hypothesis.
+Rotational blur is the same everywhere in the image, so a global per-frame code (\cref{eq:film}) describes it well.
+\emph{Depth} (d): the gain of depth falls from 1.37\,dB for scenes closer than 15\,cm to 0.40\,dB beyond 40\,cm, as expected from the $1/d$ dependence of translational blur, while the gain of kinematics does not depend on depth.
+Depth also helps slightly more under rotation (1.01 to 1.32\,dB), so the second half of the hypothesis holds only partially; rotation share and blur size are correlated in our data, so the two effects are not fully separable.
+Panel (a) agrees: on v1, where blur is mostly translational, all gains are smaller, and kinematics gains the least (0.43\,dB vs.\ 0.58\,dB on v2).
+
+\subsection{Robustness to sensor errors (RQ4)}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/rq4_robustness.pdf}
+  \caption{\textbf{Robustness to corrupted inputs at test time} for models trained on clean inputs ($N{=}5$, seed 13, LIBERO v2 test).
+  (a) Gaussian noise on the kinematics; (b) kinematics taken from a different frame; (c) kinematics multiplied by a scale (0 = zeroed); (d) multiplicative Gaussian depth noise; (e) fraction of depth replaced by blocky holes.
+  Dotted: \rgb\ with clean input; dash-dotted: the blurry input.}
+  \label{fig:rq4}
+\end{figure*}
+
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}llcccc@{}}
+    \toprule
+    Crop & Depth (train$\to$test) & \rgb & \rgbk & \rgbd & \rgbkd \\
+    \midrule
+    $192^2$ & sharp$\to$sharp & 31.66 & 32.27 & 32.77 & 33.07 \\
+    $256^2$ & sharp$\to$sharp & 31.74 & 32.28 & 32.87 & 33.16 \\
+    $256^2$ & blurred$\to$blurred & -- & -- & 31.86 & 32.49 \\
+    $192^2$ & sharp$\to$blurred$^\dagger$ & -- & -- & 28.11 & 28.65 \\
+    \bottomrule
+  \end{tabular}
+  \caption{\textbf{Training crop size and depth realism} (PSNR, $N{=}5$, mean of 3 seeds; $^\dagger$single seed).
+  Training on full frames changes little. Depth averaged over the exposure (as a real sensor would measure it) removes most of the depth gain, and models trained on sharp depth fail when given blurred depth.}
+  \label{tab:depth}
+\end{table}
+
+Our models are trained with perfect sensors, so we corrupt the inputs at test time (\cref{fig:rq4}).
+They are fragile.
+Kinematics noise of 1\,cm / 1$^\circ$ per sub-pose reduces \rgbk\ from 32.21 to 28.85\,dB, below the RGB-only model and close to the blurry input, and a one-frame time offset costs 1.82\,dB.
+Zeroing the kinematics (c) makes \rgbk\ worse than a model that never had them (31.18 vs.\ 31.63\,dB), so the network relies on this input rather than ignoring it.
+Scaling errors of $\pm 50\%$ are tolerated better (at most 0.36\,dB loss), which suggests that the network uses the direction of motion more than its exact magnitude.
+Depth corruptions are more harmful: 5\% multiplicative depth noise drops \rgbd\ to 26.48\,dB and 10\% holes to 26.87\,dB, both below the blurry input.
+\rgbkd\ degrades more gracefully than either single-modality model under every corruption, because the second signal partly compensates.
+The time-offset curve (b) is not monotonic: an offset of two frames hurts less than one.
+We have not fully explained this, but a likely cause is the periodic camera-mount shake, whose 2--12\,Hz components make the motion two frames away more similar than the motion one frame away.
+
+A more systematic issue is that real depth sensors also integrate over the exposure.
+\Cref{tab:depth} shows that models trained \emph{and} tested with depth averaged over the exposure keep only a small part of the depth gain (\rgbd: +0.12\,dB over \rgb; \rgbkd: +0.75\,dB), while models trained on sharp depth and tested on blurred depth fall to about the PSNR of the blurry input.
+Kinematics remains useful in this setting: with blurred depth, adding kinematics is worth 0.63\,dB, twice as much as with sharp depth.
+Training on full $256{\times}256$ frames instead of $192{\times}192$ crops changes PSNR by at most 0.1\,dB.
+
+\subsection{Generalisation to unseen scenes (RQ5)}
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{2.6pt}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{@{}lcccccc@{}}
+    \toprule
+    & \multicolumn{2}{c}{Kitchen} & \multicolumn{2}{c}{Toyroom} & \multicolumn{2}{c}{Cube stack} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+    Model & PSNR & LPIPS & PSNR & LPIPS & PSNR & LPIPS \\
+    \midrule
+    Blurry input & 30.65 & 0.179 & 28.44 & 0.213 & 27.92 & 0.197 \\
+    \rgb\ ($192^2$) & 28.74 & 0.175 & 28.18 & 0.174 & 30.14 & 0.162 \\
+    \rgb\ ($256^2$) & 29.32 & 0.164 & 28.12 & 0.174 & 30.20 & 0.159 \\
+    \rgbkd\ ($192^2$) & \textbf{32.36} & \textbf{0.091} & 28.06 & 0.157 & 30.09 & 0.152 \\
+    \rgbkd\ ($256^2$) & 32.11 & 0.094 & 27.90 & 0.158 & 30.04 & \textbf{0.151} \\
+    \rgbkd\ ($256^2$, blurred D) & 32.10 & 0.111 & \textbf{29.04} & \textbf{0.157} & \textbf{30.76} & 0.152 \\
+    \bottomrule
+  \end{tabular}}
+  \caption{\textbf{Unseen Isaac Sim scenes} (models trained on LIBERO v2 only, $N{=}5$, mean of 3 seeds).
+  Kitchen and Toyroom replay LIBERO test trajectories in new scenes; Cube stack also has new motion.
+  Depth and kinematics give large gains in the dark kitchen, where RGB-only deblurring is worse than the input, and improve LPIPS everywhere.}
+  \label{tab:isaac}
+\end{table}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figures/qualitative_isaac.pdf}
+  \caption{\textbf{Unseen Isaac Sim scenes} ($192^2$-crop models, seed 13; the region above the gripper is shown).
+  Cube stack (new scene and new motion) and Kitchen: \rgbkd\ restores the cube and stove edges better than \rgb.
+  Toyroom (failure case): on a mildly blurred frame with fine, low-contrast texture, \rgbkd\ hallucinates dark halos around the toy blocks and scores 9\,dB below the blurry input.}
+  \label{fig:qual_isaac}
+\end{figure*}
+
+\Cref{tab:isaac} evaluates the LIBERO-trained models on the three Isaac Sim test sets, which use a different renderer, materials and lighting.
+In the dark \emph{Kitchen} scene the RGB-only models make the images \emph{worse} than the blurry input (28.74 vs.\ 30.65\,dB), whereas \rgbkd\ improves them by 1.7\,dB, a 3.6\,dB margin over \rgb, and nearly halves LPIPS.
+Depth is unaffected by the change in appearance, so it provides cues that the RGB stream cannot reliably extract from a dark, unfamiliar scene.
+On \emph{Cube stack}, whose motion also differs from training, all models improve the input by more than 2\,dB, and the gains of the extra inputs are smaller (best: +0.56\,dB with blurred depth).
+\emph{Toyroom} is a failure case: only the model trained on blurred depth beats the blurry input in PSNR, although \rgbkd\ still improves LPIPS from 0.213 to 0.157.
+Its fine, low-contrast wood textures do not occur in LIBERO, and on mildly blurred frames the models over-sharpen edges (\cref{fig:qual_isaac}, bottom).
+Interestingly, the model trained on blurred depth generalises most consistently (best PSNR on two of three scenes), presumably because its depth input is less precise and it learns not to over-trust it; the same smoothing lowers its in-domain PSNR (\cref{tab:depth}), a trade-off between precision and robustness.
+This model also has a slightly worse LPIPS in the kitchen than the sharp-depth model, consistent with the perception--distortion trade-off~\cite{blau2018perception}: lower distortion comes with softer outputs.
+
+% =====================================================================================================
+\section{Discussion and Conclusion}
+\label{sec:discussion}
+We asked whether the depth and exposure-time camera motion that a robot already measures improve video deblurring.
+In simulation the answer is yes.
+The two signals are complementary: depth gives the per-pixel geometry that governs translational blur and helps most for large blur on near objects, kinematics gives the motion that governs rotational blur, and together they add 1.4\,dB over RGB-only deblurring at every temporal context we tested.
+This extends DAVIDE's observation~\cite{torres2024davide}: depth does not lose its value with more frames when it is paired with motion and when blur is large, as it is for wrist cameras.
+For robotics, a cheap global motion code from forward kinematics (32k parameters) is enough to obtain a consistent gain, and the combination can replace temporal context, which reduces latency.
+
+\paragraph{Limitations.}
+All results are in simulation with perfectly calibrated, synchronised and noise-free sensors, and RQ4 shows that the trained models are fragile to exactly the errors that real sensors have: depth noise, holes, motion blur in the depth itself and timing offsets.
+Our scenes are static apart from the manipulated objects, so we do not model object motion, rolling shutter, sensor noise or defocus.
+The frames are small ($256{\times}256$), and LIBERO's motion is dominated by translation, so rotational blur comes from a synthetic mount shake.
+Finally, the generalisation results are mixed: the extra inputs help in two of three unseen scenes but do not prevent over-sharpening of unfamiliar textures.
+
+\paragraph{Future work.}
+The most direct next step is to train with realistic sensor corruptions (blurred and noisy depth, holes, kinematics noise and time offsets) as data augmentation, which RQ4 suggests is necessary before deployment.
+A stronger use of the same information is to compute the per-pixel blur trajectory from depth, intrinsics and kinematics (\cref{eq:flow}) and feed it to the network as a dense motion field instead of a global FiLM code; this would make the conditioning spatially varying and could transfer better across scenes.
+Beyond that, the method should be validated on real robot data with calibrated RGB-D wrist cameras and logged joint states, and evaluated on what matters for robots, namely the success rate of downstream perception and visuomotor policies with deblurred inputs.
+
+\paragraph{Contributions.}
+Shengxiang Sun built the LIBERO blur dataset (v1/v2), ran the training sweeps on the Killarney cluster and the RQ2--RQ5 analyses.
+Yoonsu Kang implemented the kinematics-conditioned model, the training and evaluation pipeline and the Isaac Sim test sets, and designed the poster.
+Both authors wrote the report.
+
+{
+    \small
+    \bibliographystyle{ieeenat_fullname}
+    \bibliography{main}
+}
+
+\end{document}

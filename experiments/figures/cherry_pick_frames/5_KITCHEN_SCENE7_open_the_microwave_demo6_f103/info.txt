@@ -1,0 +1,5 @@
+clip: libero_90__KITCHEN_SCENE7_open_the_microwave__demo_6
+frame: 103
+models: 5 input frames, seed 13, LIBERO v2 test
+masked PSNR (dB): blur 22.15 | rgb 25.76 | rgb_k 28.10 | rgb_d 29.72 | rgb_k_d 30.96
+depth: sharp mid-exposure depth (model input), inferno, near = bright; range 8.2-23.9 cm (1-99th percentile of the scene above the gripper; the gripper is clipped to the brightest colour)

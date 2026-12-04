@@ -1,0 +1,24 @@
+# Python 3.11 environment used for all reported numbers (Killarney cluster L40S + local RTX 3090).
+#   conda create -n deblur-eval python=3.11 && conda activate deblur-eval
+#   pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu124
+#   pip install -r envs/requirements-torch25.txt
+#   pip install -e third_party/DAVIDE-Benchmark --no-deps      # basicsr (DAVIDE fork)
+numpy==1.26.4
+scipy==1.17.1
+pandas>=2.2
+scikit-image==0.26.0
+opencv-python
+pillow
+pyyaml==6.0.4
+omegaconf==2.4.0
+addict==2.4.0
+einops==0.8.2
+lmdb==3.0.0
+imageio==2.38.2
+tqdm
+tensorboard
+lpips==0.1.4
+dltype==0.17.0
+matplotlib
+wandb
+ninja

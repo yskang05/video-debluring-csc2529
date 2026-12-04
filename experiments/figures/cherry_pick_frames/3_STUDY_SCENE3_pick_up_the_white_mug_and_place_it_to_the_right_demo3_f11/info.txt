@@ -1,0 +1,5 @@
+clip: libero_90__STUDY_SCENE3_pick_up_the_white_mug_and_place_it_to_the_right_of_the_caddy__demo_3
+frame: 11
+models: 5 input frames, seed 13, LIBERO v2 test
+masked PSNR (dB): blur 23.86 | rgb 27.07 | rgb_k 30.15 | rgb_d 32.71 | rgb_k_d 33.13
+depth: sharp mid-exposure depth (model input), inferno, near = bright; range 8.6-21.4 cm (1-99th percentile of the scene above the gripper; the gripper is clipped to the brightest colour)

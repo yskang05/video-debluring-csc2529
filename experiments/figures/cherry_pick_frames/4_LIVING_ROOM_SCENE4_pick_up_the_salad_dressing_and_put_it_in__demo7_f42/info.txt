@@ -1,0 +1,5 @@
+clip: libero_90__LIVING_ROOM_SCENE4_pick_up_the_salad_dressing_and_put_it_in_the_tray__demo_7
+frame: 42
+models: 5 input frames, seed 13, LIBERO v2 test
+masked PSNR (dB): blur 23.74 | rgb 22.18 | rgb_k 24.01 | rgb_d 26.54 | rgb_k_d 27.68
+depth: sharp mid-exposure depth (model input), inferno, near = bright; range 11.0-37.5 cm (1-99th percentile of the scene above the gripper; the gripper is clipped to the brightest colour)

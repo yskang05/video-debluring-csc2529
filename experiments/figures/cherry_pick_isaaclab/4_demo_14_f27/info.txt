@@ -1,0 +1,7 @@
+scene: Isaac Lab cube stack (unseen; models trained on LIBERO v2 only)
+clip: isaaclab_stack__demo_14
+frame: 27
+models: 5 input frames, 192 crop, seed 13
+masked PSNR (dB): blur 21.90 | rgb 23.78 | rgb_k_d 26.31
+order holds in all 3 seeds (10/13/17), every step > 0.3 dB
+depth: sharp mid-exposure depth, inferno, near = bright; range 21.8-193.0 cm (gripper clipped)
