@@ -1,0 +1,320 @@
+<title>Depth + Kinematics Deblurring Results</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: single lab-notebook column with a sticky section nav; each block = figure on a light plate + short takeaways; meeting decisions at the end */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --ink: #1b2330; --ink-2: #4a5566; --muted: #6f7988;
+  --rule: #dde1e7; --accent: #1f6f8b; --accent-soft: #e3f0f5; --plate: #ffffff;
+  --c-rgb: #2a78d6; --c-k: #eb6834; --c-d: #1baf7a; --c-dk: #eda100;
+  --own-o: #6a4fb3; --own-y: #1f8a5b; --warn: #a15c00; --warn-soft: #fbf0df;
+  --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12161c; --surface: #1a2029; --ink: #e6e9ee; --ink-2: #b3bbc7; --muted: #8b95a5;
+  --rule: #2b333f; --accent: #5fb4d3; --accent-soft: #1d3440; --plate: #f3f4f6;
+  --own-o: #b19cf0; --own-y: #63c99a; --warn: #f0b768; --warn-soft: #3a2c17; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12161c; --surface: #1a2029; --ink: #e6e9ee; --ink-2: #b3bbc7; --muted: #8b95a5;
+  --rule: #2b333f; --accent: #5fb4d3; --accent-soft: #1d3440; --plate: #f3f4f6;
+  --own-o: #b19cf0; --own-y: #63c99a; --warn: #f0b768; --warn-soft: #3a2c17; color-scheme: dark }
+
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 64px; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 48px; }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(26px, 4vw, 36px); font-weight: 600; line-height: 1.15; }
+h2 { font-size: 21px; font-weight: 600; }
+h3 { font-size: 15px; font-weight: 600; }
+p { margin: 0; max-width: 70ch; }
+a { color: var(--accent); }
+.eyebrow { font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.lede { color: var(--ink-2); font-size: 16px; }
+.num { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+b { font-weight: 600; }
+
+nav.toc { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--rule);
+  margin-inline: calc(-1 * max(16px, env(safe-area-inset-left, 0px))); padding: 10px max(16px, env(safe-area-inset-left, 0px)); }
+nav.toc .in { max-width: 1040px; margin: 0 auto; display: flex; gap: 6px 16px; flex-wrap: wrap; font-size: 13px; }
+nav.toc a { color: var(--ink-2); text-decoration: none; padding: 2px 0; border-bottom: 2px solid transparent; }
+nav.toc a:hover, nav.toc a:focus-visible { color: var(--ink); border-bottom-color: var(--accent); outline: none; }
+nav.toc a.meet { color: var(--accent); font-weight: 600; }
+
+header { display: flex; flex-direction: column; gap: 14px; padding-top: 36px; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 18px; font-family: var(--f-mono); font-size: 12.5px; color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.stats div { background: var(--surface); padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.stats .v { font-family: var(--f-display); font-size: 24px; font-weight: 600; }
+.stats .k { font-size: 12.5px; color: var(--muted); }
+
+section { display: flex; flex-direction: column; gap: 14px; scroll-margin-top: 56px; }
+.sec-head { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--rule); padding-top: 18px; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.plate { background: var(--plate); border: 1px solid var(--rule); border-radius: 8px; padding: 8px; overflow-x: auto; }
+.plate img, .plate video { display: block; width: 100%; height: auto; max-width: 100%; }
+.plate.narrow { max-width: 640px; }
+figcaption { font-size: 13px; color: var(--muted); max-width: 85ch; }
+ul.take { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; max-width: 82ch; }
+ul.take li::marker { color: var(--accent); }
+
+.tbl-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 14px; }
+th, td { padding: 9px 14px; text-align: left; border-bottom: 1px solid var(--rule); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+th { font-weight: 500; color: var(--muted); font-size: 12.5px; letter-spacing: 0.03em; }
+td.v { font-family: var(--f-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.v .bar { display: inline-block; height: 6px; border-radius: 3px; margin-left: 8px; vertical-align: middle; opacity: .85; }
+.best { font-weight: 600; }
+.dim { color: var(--muted); }
+.sub { color: var(--muted); font-size: 12px; }
+
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+.grid2 > * { min-width: 0; }
+.note { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.note p, .note li { font-size: 14px; color: var(--ink-2); }
+.note ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+code { font-family: var(--f-mono); font-size: 12.5px; background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 1px 5px; overflow-wrap: anywhere; }
+
+/* who-did-what */
+.owner { display: inline-block; font-family: var(--f-mono); font-size: 11px; letter-spacing: .04em; padding: 1px 7px; border-radius: 99px; border: 1px solid currentColor; white-space: nowrap; }
+.owner.o { color: var(--own-o); } .owner.y { color: var(--own-y); }
+.work { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.work > div { min-width: 0; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.work .top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.work p { font-size: 13.5px; color: var(--ink-2); }
+
+/* caveats */
+.caveat { background: var(--warn-soft); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 16px; }
+.caveat ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.caveat li::marker { color: var(--warn); }
+
+/* decisions */
+.decisions { display: flex; flex-direction: column; gap: 12px; }
+.dec { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; display: grid; grid-template-columns: 34px 1fr; gap: 4px 12px; }
+.dec .n { font-family: var(--f-mono); font-size: 13px; color: var(--accent); padding-top: 2px; }
+.dec .body { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.dec .opts { font-size: 13.5px; color: var(--ink-2); }
+.rec { font-size: 13.5px; background: var(--accent-soft); border-radius: 6px; padding: 6px 10px; }
+.rec b { color: var(--accent); }
+.group-label { font-family: var(--f-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-top: 8px; }
+</style>
+
+<nav class="toc" aria-label="Sections"><div class="in">
+  <a href="#summary">Summary</a><a href="#work">Work so far</a><a href="#data">Data</a><a href="#rq1">RQ1 modality</a>
+  <a href="#rq2">RQ2 frames</a><a href="#rq3">RQ3 motion</a><a href="#rq4">RQ4 robustness</a><a href="#unseen">Unseen scenes</a>
+  <a href="#qual">Qualitative</a><a href="#caveats">Caveats</a><a href="#decide" class="meet">Meeting decisions</a>
+</div></nav>
+
+<div class="wrap">
+  <header id="summary">
+    <div class="eyebrow">CSC2529 · DAVIDE ShiftNet+ on simulated wrist-camera blur · status 25 Nov 2026</div>
+    <h1>Does depth and camera motion help video deblurring?</h1>
+    <p class="lede">Yes. Depth helps most, kinematics adds on top, and RGB+D+K is best on LIBERO at every setting. The gain grows with blur size and rotation. It relies on sharp, clean depth, the models break under small sensor noise, and on unseen Isaac Sim scenes the blurred-depth model generalises best.</p>
+    <div class="stats">
+      <div><span class="v num">58</span><span class="k">models trained (4 lab + 54 Killarney)</span></div>
+      <div><span class="v num">36</span><span class="k">robustness evals (noise, scale, sync, holes)</span></div>
+      <div><span class="v num">45</span><span class="k">unseen-scene evals (15 ckpts × 3 scenes)</span></div>
+      <div><span class="v num">+1.5 dB</span><span class="k">RGB+D+K over RGB on LIBERO v2</span></div>
+    </div>
+    <div class="meta">
+      <span>metric: PSNR above the gripper (rows 0–175), "masked"</span><span>25k iters · batch 2 · last ckpt</span><span>3 seeds per setting</span>
+    </div>
+    <div class="legend">
+      <span><i class="sw" style="background:var(--c-rgb)"></i>RGB</span><span><i class="sw" style="background:var(--c-k)"></i>RGB+K (kinematics)</span>
+      <span><i class="sw" style="background:var(--c-d)"></i>RGB+D (depth)</span><span><i class="sw" style="background:var(--c-dk)"></i>RGB+D+K</span>
+    </div>
+  </header>
+
+  <section id="work">
+    <div class="sec-head"><div class="eyebrow">Work so far</div><h2>Who built what</h2></div>
+    <div class="work">
+      <div><div class="top"><h3>LIBERO blur dataset v1 / v2</h3><span class="owner o">Owen</span></div>
+        <p>Blur rendered from 6-DoF exposure-time camera poses. v1 is translation-dominant; v2 adds rotational shake and blurred depth. Each frame carries depth, poses and blur size.</p></div>
+      <div><div class="top"><h3>Model + training pipeline</h3><span class="owner y">Yoonsu</span></div>
+        <p>ShiftNet+ with DaT depth fusion and kinematics FiLM conditioning, 4 variants, and the first in5 models trained on the lab GPU.</p></div>
+      <div><div class="top"><h3>Eval and visual tools</h3><span class="owner y">Yoonsu</span></div>
+        <p><code>src.eval.run</code> (masked metrics, any dataset folder, test-time perturbations) and <code>src.eval.visualize</code> (strips and videos).</p></div>
+      <div><div class="top"><h3>Killarney sweeps</h3><span class="owner o">Owen</span></div>
+        <p>36 runs for 3/5/7 frames × 4 variants × 3 seeds at 192 crop, plus 18 in5 runs on full frames, 6 of them with blurred depth.</p></div>
+      <div><div class="top"><h3>Robustness and motion analysis</h3><span class="owner o">Owen</span></div>
+        <p>Test-time noise, scale, sync offset, holes and blurred depth. Gain vs blur size, rotation share and scene depth.</p></div>
+      <div><div class="top"><h3>Unseen Isaac Sim scenes</h3><span class="owner y">Yoonsu</span> <span class="owner o">Owen</span></div>
+        <p>Yoonsu rendered kitchen, toyroom and cube-stack test sets with the same blur recipe. Owen evaluated 15 checkpoints on them.</p></div>
+    </div>
+  </section>
+
+  <section id="data">
+    <div class="sec-head"><div class="eyebrow">Data</div><h2>Physically based blur with matching depth and motion</h2></div>
+    <figure><div class="plate narrow"><img src="img/data_v2.jpg" alt="LIBERO v2 example: blurred input, sharp ground truth, mid-exposure depth and blurred depth over four frames"></div>
+      <figcaption>LIBERO v2 example. Rows: blurred input, sharp ground truth, mid-exposure depth, and blurred depth (what a moving depth sensor would give). Blur size is in pixels per frame.</figcaption></figure>
+    <figure><div class="plate"><img src="img/scenes.jpg" alt="Sharp frames from LIBERO and the three Isaac Sim test scenes"></div>
+      <figcaption>Left to right: LIBERO (training), Isaac kitchen with orange, Isaac toyroom, Isaac Lab cube stack. Kitchen and toyroom reuse 20 LIBERO test trajectories in new scenes. Cube stack has its own 10 human demos, so both the scene and the motion are new.</figcaption></figure>
+  </section>
+
+  <section id="rq1">
+    <div class="sec-head"><div class="eyebrow">RQ1 · modality</div><h2>Headline numbers on LIBERO v2, 5 input frames</h2></div>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Training setup</th><th>RGB</th><th>RGB+K</th><th>RGB+D</th><th>RGB+D+K</th></tr></thead>
+        <tbody>
+          <tr><td>192 random crop</td>
+            <td class="v">31.66<i class="bar" style="width:22px;background:var(--c-rgb)"></i></td>
+            <td class="v">32.27<i class="bar" style="width:40px;background:var(--c-k)"></i></td>
+            <td class="v">32.77<i class="bar" style="width:55px;background:var(--c-d)"></i></td>
+            <td class="v best">33.07<i class="bar" style="width:64px;background:var(--c-dk)"></i></td></tr>
+          <tr><td>Full frame (256)</td>
+            <td class="v">31.74<i class="bar" style="width:24px;background:var(--c-rgb)"></i></td>
+            <td class="v">32.28<i class="bar" style="width:40px;background:var(--c-k)"></i></td>
+            <td class="v">32.87<i class="bar" style="width:58px;background:var(--c-d)"></i></td>
+            <td class="v best">33.16<i class="bar" style="width:66px;background:var(--c-dk)"></i></td></tr>
+          <tr><td>Full frame, blurred depth <span class="sub">(train + test)</span></td>
+            <td class="v dim">–</td><td class="v dim">–</td>
+            <td class="v">31.86<i class="bar" style="width:28px;background:var(--c-d)"></i></td>
+            <td class="v">32.49<i class="bar" style="width:47px;background:var(--c-dk)"></i></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ul class="take">
+      <li>The blurred input scores <span class="num">28.61 dB</span>. LPIPS improves from <span class="num">0.092</span> for RGB to <span class="num">0.070</span> for RGB+D+K, both at 192.</li>
+      <li>Full-frame training adds only about <span class="num">0.1 dB</span> over 192 crops.</li>
+      <li>With <b>blurred depth</b>, RGB+D drops back to roughly RGB. Most of the depth gain needs sharp depth.</li>
+    </ul>
+    <figure><div class="plate"><img src="img/c256_dblur.png" alt="Bar chart of masked PSNR per variant for 192 crop, full frame, and full frame with blurred depth"></div>
+      <figcaption>Mean ± std over 3 seeds. Hatched bars use blurred depth.</figcaption></figure>
+  </section>
+
+  <section id="rq2">
+    <div class="sec-head"><div class="eyebrow">RQ2 · temporal context</div><h2>More frames help every variant by the same amount</h2></div>
+    <figure><div class="plate"><img src="img/rq2_input_length.png" alt="PSNR, LPIPS and gain over RGB vs 3, 5 and 7 input frames, plus gain vs rotation share"></div>
+      <figcaption>36 runs: 4 variants × 3/5/7 input frames × 3 seeds, 192 crop.</figcaption></figure>
+    <ul class="take">
+      <li>Going from 3 to 7 frames adds about 0.6 dB for each variant. The gain over RGB stays flat: +1.4 for RGB+D+K, +1.1 for RGB+D and +0.5 for RGB+K.</li>
+      <li>We chose 5 frames for everything after this.</li>
+    </ul>
+  </section>
+
+  <section id="rq3">
+    <div class="sec-head"><div class="eyebrow">RQ3 · motion type and severity</div><h2>Depth matters most when blur is large or rotational</h2></div>
+    <figure><div class="plate"><img src="img/rq3_motion_severity_depth.png" alt="PSNR gain over RGB: v1 vs v2 test set, vs blur size, vs scene depth"></div>
+      <figcaption>Y axis: PSNR gain over the RGB-only model on the same frames, in dB (higher is better). n is the number of test frames per bin.</figcaption></figure>
+    <div class="grid2">
+      <div class="note"><h3>Translation vs rotation</h3><p>The same v2-trained models gain more on the v2 test set, which has rotational shake, than on v1, which has none.</p></div>
+      <div class="note"><h3>Blur size</h3><p>The depth gain rises from <span class="num">+0.4</span> to <span class="num">+2.1 dB</span> as blur grows. The kinematics gain stays at about <span class="num">+0.5</span>.</p></div>
+      <div class="note"><h3>Scene depth</h3><p>Far views gain less. They blur less to begin with, and the depth input is clipped at 1 m.</p></div>
+    </div>
+  </section>
+
+  <section id="rq4">
+    <div class="sec-head"><div class="eyebrow">RQ4 · robustness</div><h2>Small sensor errors erase the gains</h2></div>
+    <figure><div class="plate"><img src="img/rq4_robustness.png" alt="Masked PSNR under kinematics noise, scale, sync offset, depth noise, depth holes and blurred depth"></div>
+      <figcaption>In5 checkpoints trained on clean inputs, corrupted at test time only. Dashed line: the model without that input. Dotted line: the blurred input.</figcaption></figure>
+    <ul class="take">
+      <li><b>5% depth noise</b> drops RGB+D from <span class="num">32.7</span> to <span class="num">26.5 dB</span>, below the blurred input.</li>
+      <li>Kinematics noise of <span class="num">1 cm/deg</span> drops RGB+K below RGB-only. A wrong scale is mild.</li>
+      <li>RGB+D+K degrades more gently than either single-modality model.</li>
+    </ul>
+  </section>
+
+  <section id="unseen">
+    <div class="sec-head"><div class="eyebrow">Generalisation · new scenes, no retraining</div><h2>On unseen scenes, the blurred-depth model holds up best</h2></div>
+    <figure><div class="plate"><img src="img/isaac_unseen.png" alt="Masked PSNR per Isaac scene for blurred input, RGB and RGB+D+K at 192 and 256, and RGB+D+K with blurred depth"></div>
+      <figcaption>All models were trained on LIBERO v2 only and use 5 input frames. Mean ± std over 3 seeds.</figcaption></figure>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Masked PSNR ↑ / LPIPS ↓</th><th>Kitchen <span class="sub">dark, LIBERO motion</span></th><th>Toyroom <span class="sub">fine wood grain</span></th><th>Cube stack <span class="sub">new motion</span></th></tr></thead>
+        <tbody>
+          <tr><td>Blurred input</td><td class="v">30.65 / .178</td><td class="v">28.44 / .213</td><td class="v">27.92 / .197</td></tr>
+          <tr><td>RGB (256)</td><td class="v">29.32 / .164</td><td class="v">28.12 / .174</td><td class="v">30.20 / .159</td></tr>
+          <tr><td>RGB+D+K (256)</td><td class="v best">32.11 / .094</td><td class="v">27.90 / <b>.158</b></td><td class="v">30.04 / <b>.151</b></td></tr>
+          <tr><td>RGB+D+K, blurred depth (256)</td><td class="v best">32.10 / .111</td><td class="v best">29.04 / .157</td><td class="v best">30.76 / .152</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ul class="take">
+      <li><b>Kitchen:</b> the scene is dark and low-contrast. RGB-only ends up <b>below the blurred input</b>, while depth recovers the edges for +1.5 dB.</li>
+      <li><b>Toyroom:</b> no model restores the fine wood grain, which LIBERO doesn't have, so PSNR barely moves. On the most blurred frames, structure such as letters and edges does come back.</li>
+      <li><b>PSNR vs perception:</b> the blurred-depth model wins on PSNR because its output is softer and safer. On LPIPS the two depth models tie, which matches what the videos look like. Report both metrics.</li>
+      <li>192 and 256 models land within 0.3 dB of each other in every scene.</li>
+    </ul>
+    <figure><div class="plate"><video src="img/toyroom.mp4" controls muted loop playsinline preload="metadata"></video></div>
+      <figcaption>Toyroom. Columns: blurred · RGB · RGB+D+K · RGB+D+K with blurred depth · ground truth.</figcaption></figure>
+    <div class="grid2">
+      <figure><div class="plate"><img src="img/strip_toyroom.jpg" alt="Toyroom strip with error maps"></div>
+        <figcaption>Toyroom, cherry-picked from the 30% most blurred frames. The bottom row goes from 23.1 dB (blurred) to 27.1 dB, and the "Maki…" letters come back.</figcaption></figure>
+      <figure><div class="plate"><img src="img/strip_kitchen.jpg" alt="Kitchen strip with error maps"></div>
+        <figcaption>Kitchen. RGB barely beats the blurred input, while RGB+D+K reaches 36–37 dB.</figcaption></figure>
+    </div>
+    <figure><div class="plate"><img src="img/strip_stack.jpg" alt="Cube stack strip with error maps"></div>
+      <figcaption>Cube stack (new motion). Every model gains more than 2 dB here, and sharp depth adds little over RGB.</figcaption></figure>
+  </section>
+
+  <section id="qual">
+    <div class="sec-head"><div class="eyebrow">Qualitative · LIBERO</div><h2>Moka pot clip, KITCHEN_SCENE3</h2></div>
+    <figure><div class="plate"><video src="img/moka.mp4" controls muted loop playsinline preload="metadata"></video></div>
+      <figcaption>Columns: blurred · RGB · RGB+K · RGB+D · RGB+D+K · ground truth.</figcaption></figure>
+    <figure><div class="plate"><img src="img/strip_moka.jpg" alt="Frame strip with error maps for blurred input, four models and ground truth"></div>
+      <figcaption>Clip PSNR: blurred 22.3, RGB 25.9, RGB+K 26.3, RGB+D 30.8, RGB+D+K 31.8 dB.</figcaption></figure>
+  </section>
+
+  <section id="caveats">
+    <div class="sec-head"><div class="eyebrow">Known issues</div><h2>Caveats to state or fix</h2></div>
+    <div class="caveat"><ul>
+      <li><b>Eval numerics:</b> the lab env (torch 1.13) scores depth models 0.07–0.17 dB lower than torch 2.5.1. Every number on this page uses torch 2.5.1.</li>
+      <li><b>Eval bug:</b> the latest <code>src.eval.run</code> silently ignores a <code>--set ...dataroots.depth=...</code> override. The blurred-depth Isaac evals here used symlinked folders to get around it. Fix this before the code release.</li>
+      <li><b>Unexplained:</b> a 1-frame kinematics sync offset hurts more than a 2-frame offset.</li>
+      <li><b>Missing combinations:</b> there's no blurred-depth model at 192 or for 3/7 frames, and no v1-trained models.</li>
+      <li><b>Simulation only:</b> the "real sensor" claims rest on simulated depth blur and noise.</li>
+    </ul></div>
+  </section>
+
+  <section id="decide">
+    <div class="sec-head"><div class="eyebrow">For the meeting</div><h2>Decisions for the poster, paper and code release</h2></div>
+    <div class="decisions">
+      <div class="group-label">Story and results</div>
+      <div class="dec"><span class="n">1</span><div class="body"><h3>Which configuration is "our model"?</h3>
+        <p class="opts">The 192 grid is complete for every variant and frame count. Full-frame (256) exists for in5 only, sharp and blurred depth.</p>
+        <p class="rec"><b>Suggest:</b> use the 192 grid for RQ1–RQ3 and mention 256 as a sanity check. Use the 256 sharp vs blurred-depth pair for the realism and unseen-scene part.</p></div></div>
+      <div class="dec"><span class="n">2</span><div class="body"><h3>Headline metrics</h3>
+        <p class="opts">Masked PSNR alone favours softer outputs on new scenes.</p>
+        <p class="rec"><b>Suggest:</b> report masked PSNR and LPIPS everywhere, with SSIM in the appendix or tables.</p></div></div>
+      <div class="dec"><span class="n">3</span><div class="body"><h3>One-line message</h3>
+        <p class="rec"><b>Suggest:</b> "Depth and kinematics give up to +2 dB on large and rotational blur, but the gain depends on clean, sharp depth. Models trained on blurred depth are the ones that transfer."</p></div></div>
+      <div class="dec"><span class="n">4</span><div class="body"><h3>Run more experiments before submitting?</h3>
+        <p class="opts">None are needed. Options, cheapest first:</p>
+        <ul class="opts" style="margin:0;padding-left:18px">
+          <li>192 blurred-depth runs: 3 runs, about 3 h each. Would make RQ1 fully consistent.</li>
+          <li>Noise-augmented training: about 6 runs. Would turn "fragile" into "here's a fix".</li>
+          <li>v1-trained models: 4 runs. Only if a reviewer would ask.</li>
+        </ul>
+        <p class="rec"><b>Suggest:</b> noise-augmented training, if there's a free day. Otherwise list it as future work.</p></div></div>
+
+      <div class="group-label">Poster</div>
+      <div class="dec"><span class="n">5</span><div class="body"><h3>Hero visual and figures</h3>
+        <p class="rec"><b>Suggest:</b> hero = the LIBERO moka strip next to the toyroom strip. Then 4 panels: RQ1 bars, gain vs blur size, robustness, and unseen scenes, each with a one-line takeaway.</p></div></div>
+
+      <div class="group-label">Paper</div>
+      <div class="dec"><span class="n">6</span><div class="body"><h3>Outline and split</h3>
+        <p class="opts">Sections: intro, related work, data (blur pipeline and the Isaac sets), method (depth fusion and kinematics FiLM), RQ1–RQ4, unseen scenes, limitations.</p>
+        <p class="rec"><b>Suggest:</b> each person writes the parts they built (see "Who built what"), then each edits the other's.</p></div></div>
+
+      <div class="group-label">Code release</div>
+      <div class="dec"><span class="n">7</span><div class="body"><h3>What ships</h3>
+        <ul class="opts" style="margin:0;padding-left:18px">
+          <li>Merge branch <code>owen/experiments-2026-11-22</code> and the uncommitted Isaac and eval changes into <code>main</code>.</li>
+          <li>Fix the depth-override bug, then finish the README (install, data generation, train, eval, experiment grid) and add a license.</li>
+          <li>Check the DAVIDE and LIBERO licences before making the repo public.</li>
+          <li>Decide whether to host checkpoints and a small data sample (GitHub release, Hugging Face or Zenodo) or only the generation scripts.</li>
+        </ul></div></div>
+    </div>
+    <div class="note"><h3>Where everything lives</h3>
+      <p>Git branch <code>owen/experiments-2026-11-22</code>, folder <code>experiments/</code>: figures, tables, scripts, Slurm scripts. Team sheet: <code>CSC2529-Final_filled.xlsx</code>, which covers every result above, including Isaac. Raw per-frame CSVs and checkpoints are in <code>outputs/</code> and <code>results/</code> on the lab machine.</p></div>
+  </section>
+</div>
