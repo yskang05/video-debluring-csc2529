@@ -112,7 +112,10 @@ docstrings of the two scripts.
 
 ## 3. Pretrained checkpoints
 
-The submission archive contains `checkpoints/` with the seed-13 models used for the qualitative figures:
+The seed-13 models used for the qualitative figures are on Hugging Face ([theOman/CSC2529_Project](https://huggingface.co/theOman/CSC2529_Project)) and in the submission archive:
+```bash
+hf download theOman/CSC2529_Project --local-dir checkpoints   # pip install huggingface_hub
+```
 
 | `checkpoints/<run>/net_g_latest.pth` | config | training |
 |---|---|---|
