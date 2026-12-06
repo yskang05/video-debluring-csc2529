@@ -197,6 +197,9 @@ def grid(rows: list[list[str]], col_titles: list[str], cell_text: list[list[str]
     save(fig, name)
 
 
+GT_TXT = "$\\infty$ dB (reference)"  # PSNR of the sharp ground truth against itself
+
+
 def info_psnr(d: str) -> dict:
     """Parse 'masked PSNR (dB): blur x | rgb y | ...' from a cherry-pick info.txt."""
     line = next(l for l in open(osp.join(d, "info.txt")) if l.startswith("masked PSNR"))
@@ -211,14 +214,14 @@ def fig_qualitative() -> None:
     files = ["0_blur_input", "6_depth_inferno", "1_rgb", "2_rgb_k", "3_rgb_d", "4_rgb_k_d", "5_ground_truth"]
     keys = ["blur", None, "rgb", "rgb_k", "rgb_d", "rgb_k_d", None]
     rows = [[f"{d}/{f}.png" for f in files] for d in dirs]
-    txt = [[f"{info_psnr(d)[k]:.2f} dB" if k else "" for k in keys] for d in dirs]
+    txt = [[f"{info_psnr(d)[k]:.2f} dB" if k else "" for k in keys[:-1]] + [GT_TXT] for d in dirs]
     grid(rows, ["Blurred input", "Depth", "RGB", "RGB-K", "RGB-D", "RGB-K-D", "Ground truth"], txt,
          "qualitative_libero", FULL, crop=256)
     d = glob.glob(f"{base}/1_KITCHEN*")[0]
     p = info_psnr(d)
     grid([[f"{d}/{f}.png" for f in ("0_blur_input", "1_rgb", "4_rgb_k_d", "5_ground_truth")]],
          ["Blurred input", "RGB only", "RGB-K-D (ours)", "Ground truth"],
-         [[f"{p['blur']:.2f} dB", f"{p['rgb']:.2f} dB", f"{p['rgb_k_d']:.2f} dB", ""]], "teaser", COL, crop=256)
+         [[f"{p['blur']:.2f} dB", f"{p['rgb']:.2f} dB", f"{p['rgb_k_d']:.2f} dB", GT_TXT]], "teaser", COL, crop=256)
 
 
 def best_frame(scene: str, a: str, b: str, min_blur: float = 0.7) -> tuple[str, int, dict]:
@@ -240,7 +243,7 @@ def fig_isaac() -> None:
     d = glob.glob("experiments/figures/cherry_pick_isaaclab/4_demo_14*")[0]
     p = info_psnr(d)
     rows.append([f"{d}/{f}.png" for f in ("0_blur_input", "4_depth_inferno", "1_rgb", "2_rgb_k_d", "3_ground_truth")])
-    txt.append([f"{p['blur']:.2f} dB", "", f"{p['rgb']:.2f} dB", f"{p['rgb_k_d']:.2f} dB", ""])
+    txt.append([f"{p['blur']:.2f} dB", "", f"{p['rgb']:.2f} dB", f"{p['rgb_k_d']:.2f} dB", GT_TXT])
     rt.append("Cube stack")
     for scene, lab, how in (("isaac_kitchen_with_orange_v2", "Kitchen", "best"),
                             ("isaac_lightwheel_toyroom_v2", "Toyroom", "fail")):
@@ -250,7 +253,7 @@ def fig_isaac() -> None:
         dep = depth_vis(f"{root}/depth/{c}/{fn}")
         rows.append([f"{root}/blur/{c}/{fn}", dep, f"{E}/{A}/frames_{scene}/{c}/{fn}",
                      f"{E}/{B}/frames_{scene}/{c}/{fn}", f"{root}/gt/{c}/{fn}"])
-        txt.append([f"{p['blur']:.2f} dB", "", f"{p[A]:.2f} dB", f"{p[B]:.2f} dB", ""])
+        txt.append([f"{p['blur']:.2f} dB", "", f"{p[A]:.2f} dB", f"{p[B]:.2f} dB", GT_TXT])
         rt.append(lab + (" (failure)" if how == "fail" else ""))
     grid(rows, ["Blurred input", "Depth", "RGB", "RGB-K-D", "Ground truth"], txt, "qualitative_isaac", FULL * 0.78,
          row_titles=rt)
