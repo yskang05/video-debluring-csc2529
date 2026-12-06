@@ -236,7 +236,6 @@ We ask: (\textbf{RQ1}) how much does each modality contribute; (\textbf{RQ2}) ho
     $N$ & Inputs & PSNR (dB) $\uparrow$ & SSIM $\uparrow$ & LPIPS $\downarrow$ \\
     \midrule
     -- & Blurry input & 28.61 & 0.892 & 0.155 \\
-    -- & Sharp GT (reference) & $\infty$ & 1.000 & 0.000 \\
     \midrule
     \multirow{4}{*}{3} & \rgb   & 31.26\pmm{.07} & 0.919 & 0.106 \\
                        & \rgbk  & 31.70\pmm{.04} & 0.924 & 0.095 \\
@@ -370,8 +369,6 @@ Training on full $256{\times}256$ frames instead of $192{\times}192$ crops chang
     Model & PSNR & LPIPS & PSNR & LPIPS & PSNR & LPIPS \\
     \midrule
     Blurry input & 30.65 & 0.179 & 28.44 & 0.213 & 27.92 & 0.197 \\
-    Sharp GT (reference) & $\infty$ & 0.000 & $\infty$ & 0.000 & $\infty$ & 0.000 \\
-    \midrule
     \rgb\ ($192^2$) & 28.74 & 0.175 & 28.18 & 0.174 & 30.14 & 0.162 \\
     \rgb\ ($256^2$) & 29.32 & 0.164 & 28.12 & 0.174 & 30.20 & 0.159 \\
     \rgbkd\ ($192^2$) & \textbf{32.36} & \textbf{0.091} & 28.06 & 0.157 & 30.09 & 0.152 \\
