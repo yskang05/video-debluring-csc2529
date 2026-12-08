@@ -6,3 +6,5 @@ outputs/
 .libero_cfg/
 results/
 wandb/
+.venv/
+slurm/logs/

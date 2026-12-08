@@ -33,7 +33,17 @@ This provides runtime validation of tensor shapes.
 Please use ripgrep `rg` instead of `grep` falling back only if `rg` isn't found.
 
 
-## Build Environment (davide conda env)
+## Build Environment (uv, Compute Canada cluster)
+
+On the Compute Canada (Killarney) cluster there is no conda: the env is a uv venv from `pyproject.toml`. From the repo root:
+
+```bash
+source env.sh    # unset PYTHONPATH, module load gcc11 + cuda11.8, COMPILER_PATH=/usr/bin, activate .venv
+python test.py --crop 128 --batch 1 2 --iters 3   # sanity check / memory benchmark
+```
+Run uv commands (`uv sync`, `uv add`) with `PYTHONPATH` unset.
+
+## Build Environment (davide conda env, other machines)
 
 The CUDA extensions in `third_party/DAVIDE-Benchmark/basicsr/models/archs/op/` are JIT-compiled on import. nvcc 11.7 rejects the system gcc 13 ("unsupported GNU version"), so point it at the env's gcc 11.4 first:
 

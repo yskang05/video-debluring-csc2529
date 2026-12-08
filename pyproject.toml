@@ -1,0 +1,53 @@
+[project]
+name = "video-deblurring-csc2529"
+version = "0.1.0"
+description = "Does depth + camera motion help video deblurring? (DAVIDE ShiftNet+ on blurred LIBERO)"
+requires-python = "==3.9.*"
+dependencies = [
+    # DAVIDE env.yml (conda part)
+    "torch==1.13.1",
+    "torchvision==0.14.1",
+    "numpy<2.0",
+    # DAVIDE env.yml (pip part); tb-nightly replaced by tensorboard
+    "addict",
+    "lmdb",
+    "opencv-python",
+    "pillow",
+    "pyyaml",
+    "requests",
+    "scikit-image",
+    "scipy",
+    "tensorboard",
+    "tqdm",
+    "yapf",
+    "thop",
+    "matplotlib",
+    "einops",
+    "ninja",
+    "setuptools<70",  # torch 1.13 cpp_extension needs pkg_resources.packaging
+    "pandas",
+    "omegaconf",
+    "fvcore",
+    "wandb",
+    "seaborn",
+    "plotly",
+    "kaleido",
+    # this repo
+    "basicsr",
+    "lpips",
+    "h5py",
+    "imageio",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu117" }
+torchvision = { index = "pytorch-cu117" }
+basicsr = { path = "third_party/DAVIDE-Benchmark", editable = true }
+
+[[tool.uv.index]]
+name = "pytorch-cu117"
+url = "https://download.pytorch.org/whl/cu117"
+explicit = true

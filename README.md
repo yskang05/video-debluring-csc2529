@@ -1,13 +1,12 @@
 # Does depth + camera motion help video deblurring?
 
 Compares RGB-only, +depth, +kinematics and +both variants of DAVIDE (ShiftNet+) on a blurred LIBERO dataset.
-Research questions: see `docs/CSC2529_Shengxiang_Yoonsu_Project_Proposal_final.pdf`.
 
 ## 1. Requirements
 
-- Linux, NVIDIA GPU (developed on an RTX 3090, sm_86), conda
-- Python 3.9, PyTorch 1.13.1 + CUDA 11.7 (set up by DAVIDE's `env.yml`)
-- `nvcc` 11.7 and gcc 11 (both installed in the env below; the system gcc is too new)
+- Linux, NVIDIA GPU (developed on an RTX 3090 sm_86; also runs on L40S sm_89)
+- Python 3.9, PyTorch 1.13.1 + CUDA 11.7 wheels
+- `nvcc` 11.x and gcc <= 11 to JIT-compile DAVIDE's CUDA ops (the system gcc is too new)
 
 ## 2. Setup
 
@@ -17,8 +16,20 @@ git clone <this repo> && cd video-debluring-csc2529
 # DAVIDE
 git clone https://github.com/germanftv/DAVIDE-Benckmark.git third_party/DAVIDE-Benchmark
 git -C third_party/DAVIDE-Benchmark checkout de33946
+```
 
-# conda env named `davide` (python 3.9, torch 1.13.1, cu117)
+### Option A: uv
+
+`pyproject.toml` mirrors DAVIDE's `env.yml` (python 3.9, torch 1.13.1+cu117, basicsr editable, lpips, wandb).
+```bash
+unset PYTHONPATH && uv sync      # creates .venv/ 
+source env.sh                    # venv + gcc11 + CUDA 11.8 modules
+```
+`env.sh` loads `gcc11/11.5.0` and `cuda11.8/toolkit/11.8.0`, unsets `PYTHONPATH`and sets `COMPILER_PATH=/usr/bin` so gcc11 links with the system `ld`.
+
+### Option B: conda env
+
+```bash
 cd third_party/DAVIDE-Benchmark
 conda env create -n davide -f env.yml
 conda activate davide
@@ -31,8 +42,17 @@ cd ../..
 
 - `wandb login` once if you will train with `--use_wandb`.
 
+## 3. Layout
 
-## 3. Data
+| path | description |
+|---|---|
+| `src/` | training / testing entry points, configs, dataloader, models, `eval/` (`run.py` = restore + metrics, `visualize.py`) |
+| `datagen/` | LIBERO blur dataset generator |
+| `third_party/` | DAVIDE-Benchmark, LIBERO (not tracked) |
+| `results/`, `outputs/` | checkpoints, restored frames, metrics (not tracked) |
+
+
+## 4. Data
 
 `data/` is gitignored. The code expects `data/libero_blur_v1/` and `data/libero_blur_v2/`, each with `train/` and `test/` (`gt/ blur/ depth/ depth_blur/ kinematics/`) and `meta_info_{train,test}.txt`.
 
@@ -44,7 +64,7 @@ python datagen/run_all.py --src data/libero_slim --out data/libero_blur_v1 --wor
 ```
 v2 adds camera-mount rotational shake to the same clips; see `datagen/README.md` / `docs/README_DAVIDE.md`.
 
-## 4. Run
+## 5. Run
 
 Always from the repo root, in `tmux`, with the build environment above active.
 
@@ -72,7 +92,7 @@ python -m src.eval.run --compute_baseline_metrics --output_dir results/blur_inpu
 - `--save_frames` also keeps the restored PNGs in `<output_dir>/frames_<d>/` (needed for the visuals below).
 - **Main metric:** `psnr_masked` (rows 0-175, above the gripper). The blurred input already scores 28.6 dB on v2, so a model has to beat that.
 
-### Robustness (RQ4, test only, no retraining)
+### Evaluate Robustness
 Add perturbations with `--set` and give each its own `--output_dir`:
 ```bash
 python -m src.eval.run --opt src/config/rgb_kinfilm.yml --datasets v2 \
@@ -88,31 +108,3 @@ python -m src.eval.run --opt src/config/rgb_kinfilm.yml --datasets v2 \
 | `kinematics.sync_shift` (frames) | 1, 2, 4 | `rgb_kinfilm`, `rgbd_kinfilm` |
 | `depth.noise_std` (relative) | 0.05, 0.1, 0.2 | `rgbd`, `rgbd_kinfilm` |
 | `depth.hole_frac` | 0.1, 0.3, 0.5 | `rgbd`, `rgbd_kinfilm` |
-
-### Experiment grid (per research question)
-Train, then evaluate, every combination.
-
-| RQ | question | vary |
-|---|---|---|
-| RQ1 | do depth / kinematics help? | variant x `dataset` (v2, v1) |
-| RQ2 | does temporal context change the benefit? | variant x `in_seq_length` / `out_seq_length` (1/1 with `model_stride=0`, 3/1, 7/5; 5/3 is RQ1) |
-| RQ3 | where does each input help? | per-frame analysis of the RQ1 `per_frame_*.csv` (rotation fraction, depth, blur size) |
-| RQ4 | robustness to corrupted inputs | the perturbations above, on the RQ1 v2 models |
-| (opt.) | blurred depth | `rgbd`, `rgbd_kinfilm` with `--set variant=<v>_depthblur datasets.train.dataroots.depth=data/libero_blur_v2/train/depth_blur datasets.val.dataroots.depth=data/libero_blur_v2/test/depth_blur` |
-
-`out_seq_length` is always `in_seq_length - 2`, except 1/1 (single-frame deblurring: also `model_stride=0`).
-
-### Visuals
-```bash
-python -m src.eval.visualize results/rgb_v2_in5_seed13/eval/frames_v2 results/rgbd_kinfilm_v2_in5_seed13/eval/frames_v2 \
-    --n_clips 4 --video                     # -> outputs/vis/: strips + error maps + mp4s (needs --save_frames)
-```
-
-## Layout
-
-| path | what |
-|---|---|
-| `src/` | training / testing entry points, configs, dataloader, models, `eval/` (`run.py` = restore + metrics, `visualize.py`) |
-| `datagen/` | LIBERO blur dataset generator |
-| `third_party/` | DAVIDE-Benchmark, LIBERO (not tracked) |
-| `results/`, `outputs/` | checkpoints, restored frames, metrics (not tracked) |
