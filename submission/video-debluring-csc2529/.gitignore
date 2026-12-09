@@ -1,0 +1,9 @@
+data/
+third_party/
+__pycache__/
+*.pyc
+outputs/
+.libero_cfg/
+results/
+wandb/
+checkpoints/

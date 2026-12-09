@@ -1,0 +1,125 @@
+# Experiment rgbd: RGB + depth (DAVIDE DaT fusion). Self-contained: every parameter lives in this file.
+# Run from the repo root. Override anything from the command line, e.g.
+#   --set dataset=v1 in_seq_length=7 out_seq_length=5
+variant: rgbd
+dataset: v2                   # v1 | v2 -> data/libero_blur_<dataset>
+manual_seed: 13               # (DAVIDE's configs use `seed:`, which basicsr ignores; `manual_seed` is the real key)
+name: ${variant}_${dataset}_in${in_seq_length}_seed${manual_seed}
+model_type: KinematicsDavideModel
+num_gpu: 1
+scale: 1
+find_unused_parameters: false
+in_seq_length: 5
+out_seq_length: 3
+model_stride: 1               # (in - out) / 2
+aux_data_model: [depth]
+
+datasets:
+  train:
+    name: libero_${dataset}_train
+    type: LiberoDataset
+    dataroots:
+      gt: data/libero_blur_${dataset}/train/gt
+      blur: data/libero_blur_${dataset}/train/blur
+      depth: data/libero_blur_${dataset}/train/depth
+      kinematics: data/libero_blur_${dataset}/train/kinematics
+    meta_info_file: data/libero_blur_${dataset}/meta_info_train.txt
+    num_seqs_per_video: 10    # windows per clip per "epoch" (BalancedClipSampler)
+    concat_frames_in_batch: false
+    cropping: {type: random, gt_patch_size: 256}
+    augmentations: {use_random_reverse: false, use_flip: false, use_rot: false}  # flips/rots break kinematics
+    use_local_scratch: false
+    depth_normalization: &depth_norm {type: abs_fixed-range, depth_range: [0.0, 1.0]}  # metres, clamped
+    kinematics: &kinematics {feature: rel_twist, trans_scale: 100.0, rot_scale: 57.29578}  # cm, deg
+    use_shuffle: true
+    num_worker_per_gpu: 4
+    batch_size_per_gpu: 2
+    pin_memory: true
+  val:                        # = data/.../test (unseen scenes)
+    name: libero_${dataset}_val
+    type: LiberoDataset
+    dataroots:
+      gt: data/libero_blur_${dataset}/test/gt
+      blur: data/libero_blur_${dataset}/test/blur
+      depth: data/libero_blur_${dataset}/test/depth
+      kinematics: data/libero_blur_${dataset}/test/kinematics
+    meta_info_file: data/libero_blur_${dataset}/meta_info_test.txt
+    n_frames_per_video: 24    # quick check during training; src.eval.run uses full clips
+    cache_data: false
+    pad_sequence: false       # the model reflect-pads clip ends instead (val.pad_seq)
+    concat_frames_in_batch: false
+    depth_normalization: *depth_norm
+    kinematics: *kinematics
+
+network_g:
+  type: KinematicsShiftNetPlus
+  aux_data: ${aux_data_model}
+  out_frames: ${out_seq_length}
+  model_stride: ${model_stride}
+  kinematics_mode: film
+  kinematics_dim: 54
+  kinematics_emb_dim: 128
+  # DAVIDE E1 ShiftNet hyper-parameters (options/experiments/E1_depth_impact/archs/shiftnet.yml)
+  input_channels: 3
+  num_rgb_processing_features: 16
+  num_rgb_multiframe_features: 64
+  num_rgb_mf_encoding_blocks: 2
+  stack_size_rgb_feat_ext: 2
+  num_depth_processing_features: 16
+  num_depth_multiframe_features: 48
+  num_depth_mf_encoding_blocks: 1
+  stack_size_depth_feat_ext: 1
+  num_depth_fusion_blocks: 2
+  stack_size_restoration: 2
+  fusion_opt: DaT
+  shift_depth_feat: true
+
+path:
+  experiments_root: results     # training outputs (checkpoints, logs) share results/<name>/ with test outputs
+  results_root: results
+  pretrain_network_g: ~
+  strict_load_g: true
+  resume_state: auto
+
+train:
+  total_iter: 25000           # ~3.7 h for depth+kinematics on the 3090 (0.53 s/it); RGB-only is faster
+  optim_g: {type: AdamW, lr: !!float 3e-4, weight_decay: 0, betas: [0.9, 0.99]}
+  scheduler: {type: CosineAnnealingLR, T_max: '${train.total_iter}', eta_min: !!float 1e-7}
+  warmup_iter: -1
+  ema_decay: 0.0
+  enable_AMP: true
+  grad_clip: 1.0
+  fusion_lr_mul: 1.0
+  pixel_opt: {type: L1Loss, loss_weight: 1.0, reduction: mean}
+
+val:
+  val_freq: 2500
+  save_img: true
+  save_img_freq: 4
+  rgb2bgr: true
+  pad_seq: true               # reflect-pad clip ends so every frame gets an output
+  window_size: [2, 16, 16]
+  num_frame_testing: ${out_seq_length}  # matched context: each output sees exactly a training-size window
+  num_frame_overlapping: 0
+  not_overlap_clip_border: false
+  size_patch_testing: 256     # one patch = whole frame (required: kinematics are 1x1 "images")
+  overlap_patch_size: 16
+  not_overlap_patch_border: true
+  use_TLC: false
+  metrics:
+    # full-frame metrics on the val subset, logged as metrics/<name>; psnr (first) picks net_g_best.
+    # Reported numbers (masked, full clips) come from src.eval.run.
+    psnr: {type: calculate_psnr, crop_border: 0, test_y_channel: false, mode: max}
+    ssim: {type: calculate_ssim, crop_border: 0, test_y_channel: false, mode: max}
+    lpips: {type: calculate_lpips, crop_border: 0, mode: min}   # src/models/model.py registers it
+
+logger:
+  print_freq: 100
+  save_checkpoint_freq: 5000
+  use_tb_logger: true         # required by basicsr's wandb hook: wandb streams these scalars (sync_tensorboard).
+                              # Both are used only with `src.train --use_wandb`; without it they are switched off.
+  wandb:
+    project: csc2529-kinematics-deblur
+    resume_id: ${name}        # one wandb run per experiment name, so auto-resumed training continues the same run
+
+dist_params: {backend: nccl, port: 29501}
