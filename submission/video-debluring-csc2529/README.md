@@ -119,10 +119,10 @@ export PYTHONPATH=$PWD:$PWD/third_party/DAVIDE-Benchmark
 
 ## 3. Pretrained checkpoints
 
-The models are on Hugging Face: [theOman/CSC2529_Project](https://huggingface.co/theOman/CSC2529_Project).
+The models are on Hugging Face: [gzgzys9887/Fall2026_CSC2529_final_project](https://huggingface.co/gzgzys9887/Fall2026_CSC2529_final_project).
 ```bash
 pip install huggingface_hub
-hf download theOman/CSC2529_Project --local-dir checkpoints
+hf download gzgzys9887/Fall2026_CSC2529_final_project --local-dir checkpoints
 ```
 
 ## 4. Evaluation
