@@ -30,8 +30,7 @@ Linux, Python 3.10. Rendering is headless MuJoCo (EGL), so a GPU with EGL driver
 conda create -n deblur python=3.10 -y && conda activate deblur
 git clone https://github.com/Lifelong-Robot-Learning/LIBERO.git third_party/LIBERO
 pip install cmake                                     # LIBERO's robomimic -> egl_probe builds with CMake
-pip install -r third_party/LIBERO/requirements.txt
-pip install -r envs/requirements-datagen.txt          # install after LIBERO's: these pins win (robosuite 1.4.0, MuJoCo 3.3.4)
+pip install -r envs/requirements-datagen.txt          # robosuite 1.4.0, MuJoCo 3.3.4 + what LIBERO imports (not LIBERO's requirements.txt)
 # make `import libero` resolve to the clone without installing it
 echo "$PWD/third_party/LIBERO" > $(python -c 'import site; print(site.getsitepackages()[0])')/libero_local.pth
 

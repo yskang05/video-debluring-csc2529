@@ -1,12 +1,20 @@
 # Python 3.10 environment for the LIBERO blur generator (datagen/), MuJoCo EGL rendering.
 #   conda create -n deblur python=3.10 && conda activate deblur
 #   git clone https://github.com/Lifelong-Robot-Learning/LIBERO.git third_party/LIBERO
-#   pip install -r third_party/LIBERO/requirements.txt
-#   pip install -r envs/requirements-datagen.txt          # pins below win (robosuite 1.4.0, MuJoCo 3.3.4)
+#   pip install -r envs/requirements-datagen.txt
 #   echo "$PWD/third_party/LIBERO" > $(python -c 'import site; print(site.getsitepackages()[0])')/libero_local.pth
+# LIBERO's own requirements.txt is not needed (and its robomimic -> egl_probe dependency fails to build); the
+# packages below are everything `import libero.libero` and the generator use.
 robosuite==1.4.0
 mujoco==3.3.4
 bddl==1.0.1
+gym==0.25.2
 h5py
 numpy
 opencv-python
+imageio[ffmpeg]
+termcolor
+easydict
+future
+matplotlib
+cloudpickle
