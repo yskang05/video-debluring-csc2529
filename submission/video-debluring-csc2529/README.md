@@ -130,8 +130,8 @@ hf download gzgzys9887/Fall2026_CSC2529_final_project --local-dir checkpoints
 From the repo root:
 ```bash
 python -m src.eval.run --opt src/config/rgbd_kinfilm.yml \
-    --ckpt_path checkpoints/rgbd_kinfilm_v2_in5_seed13/net_g_latest.pth \
-    --datasets data/libero_blur_v2/test --output_dir results/rgbd_kinfilm_v2_in5_seed13/eval --save_frames
+    --ckpt_path checkpoints/rgbd_kinfilm_in5_c256_dblur/net_g_latest.pth --depth_dir depth_blur \
+    --datasets data/libero_blur_v2/test --output_dir results/rgbd_kinfilm_in5_c256_dblur/eval --save_frames
 python -m src.eval.run --compute_baseline_metrics --datasets data/libero_blur_v2/test \
     --output_dir results/blur_input/eval                                                   # blurry input as a reference
 ```
@@ -139,12 +139,14 @@ python -m src.eval.run --compute_baseline_metrics --datasets data/libero_blur_v2
   and scene depth of every frame) and, with `--save_frames`, the restored PNGs in `frames_<dataset>/`.
 - `psnr_masked` etc. are computed on rows 0-175, above the always-sharp gripper; this is the metric we report.
 - `--datasets` takes any folders with `gt/ blur/ depth/ kinematics/`.
+- `--depth_dir depth_blur` feeds the exposure-averaged depth: use it for every `*_dblur` checkpoint (the report's default
+  RGB-D / RGB-K-D models); the `rgbd*_c256` checkpoints without `_dblur` use the default sharp `depth`.
 - Pass the same `--set` overrides as in training, e.g. `--set in_seq_length=7 out_seq_length=5` for 7-frame models.
 
 Comparison strips and videos (needs `--save_frames` outputs):
 ```bash
-python -m src.eval.visualize results/rgb_v2_in5_seed13/eval/frames_libero_blur_v2 \
-    results/rgbd_kinfilm_v2_in5_seed13/eval/frames_libero_blur_v2 --n_clips 4 --video   # -> outputs/vis/
+python -m src.eval.visualize results/rgb_in5_c256/eval/frames_libero_blur_v2 \
+    results/rgbd_kinfilm_in5_c256_dblur/eval/frames_libero_blur_v2 --n_clips 4 --video   # -> outputs/vis/
 ```
 
 ## 5. Training
@@ -152,6 +154,9 @@ python -m src.eval.visualize results/rgb_v2_in5_seed13/eval/frames_libero_blur_v
 ```bash
 python -m src.train --opt src/config/rgbd_kinfilm.yml                    # -> results/rgbd_kinfilm_v2_in5_seed13/
 python -m src.train --opt src/config/rgb.yml --set manual_seed=10 in_seq_length=7 out_seq_length=5
+# depth models with blurred depth (the report's default RGB-D / RGB-K-D):
+python -m src.train --opt src/config/rgbd_kinfilm.yml --name rgbd_kinfilm_in5_c256_dblur --set \
+    datasets.train.dataroots.depth=data/libero_blur_v2/train/depth_blur datasets.val.dataroots.depth=data/libero_blur_v2/test/depth_blur
 ```
 - Defaults: v2, seed 13, 5 frames in / 3 out, full 256x256 frames, batch 2, 25k iterations, L1, AdamW 3e-4 with
   cosine decay.
