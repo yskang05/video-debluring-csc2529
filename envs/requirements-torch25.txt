@@ -22,3 +22,4 @@ dltype==0.17.0
 matplotlib
 wandb
 ninja
+fvcore==0.1.5.post20221221   # FLOP count that basicsr logs at the first validation during training

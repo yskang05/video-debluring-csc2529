@@ -9,15 +9,15 @@ with RGB alone, RGB + depth, or RGB + kinematics?
 ## Contents
 
 ```
-datagen/   LIBERO motion-blur dataset generation
+datagen/   motion-blur dataset generation: LIBERO/MuJoCo (Section 1) and Isaac Sim unseen scenes (Section 6)
 src/       model, dataloader, training and evaluation code; configs in src/config/
 envs/      pinned Python requirements
 test.py    sanity check for DAVIDE's CUDA ops
 ```
 `third_party/` (DAVIDE-Benchmark and LIBERO) and `data/` are not included; they are created during setup (below).
 
-Two separate environments are used: one for **data generation** (Python 3.10, MuJoCo, LIBERO) and one for
-**training / evaluation** (PyTorch + DAVIDE). If you only want to evaluate the pretrained checkpoints you still need the LIBERO test
+Two environments are needed: one for **data generation** (Python 3.10, MuJoCo, LIBERO) and one for
+**training / evaluation** (PyTorch + DAVIDE); a third, optional one (Isaac Sim) renders the unseen-scene test sets. If you only want to evaluate the pretrained checkpoints you still need the LIBERO test
 set, so start with Section 1.
 
 ## 1. Data generation (LIBERO)
@@ -29,7 +29,6 @@ Linux, Python 3.10. Rendering is headless MuJoCo (EGL), so a GPU with EGL driver
 ```bash
 conda create -n deblur python=3.10 -y && conda activate deblur
 git clone https://github.com/Lifelong-Robot-Learning/LIBERO.git third_party/LIBERO
-pip install cmake                                     # LIBERO's robomimic -> egl_probe builds with CMake
 pip install -r envs/requirements-datagen.txt          # robosuite 1.4.0, MuJoCo 3.3.4 + what LIBERO imports (not LIBERO's requirements.txt)
 # make `import libero` resolve to the clone without installing it
 echo "$PWD/third_party/LIBERO" > $(python -c 'import site; print(site.getsitepackages()[0])')/libero_local.pth
@@ -165,10 +164,69 @@ python -m src.train --opt src/config/rgbd_kinfilm.yml --name rgbd_kinfilm_in5_c2
 - Re-running the same command resumes an interrupted run. Each launch saves its resolved config in `results/<name>/`.
 - `--use_wandb` logs to Weights & Biases (`wandb login` once).
 
+## 6. Optional: Isaac Sim unseen-scene test sets
+
+Three extra test sets (report Sec. RQ5) render new scenes, and for cube stacking new motion, with the same blur model
+and the same output layout as Section 1.4, so they can be passed straight to `src.eval.run --datasets`.
+
+| folder | scene | motion | script |
+|---|---|---|---|
+| `data/isaac_kitchen_with_orange_v2/test` | LeIsaac *Kitchen with Orange* | 20 LIBERO test trajectories | `gen_isaac_blur.py` |
+| `data/isaac_lightwheel_toyroom_v2/test` | LeIsaac *Lightwheel Toyroom* | the same 20 trajectories | `gen_isaac_blur.py` |
+| `data/isaaclab_stack_v2/test` | Isaac Lab Franka cube stacking | 10 human teleop demos | `gen_isaac_stack_blur.py` |
+
+**Requirements.** A third environment with Isaac Sim 5.1 (Linux with glibc >= 2.35, e.g. Ubuntu 22.04; an NVIDIA RTX
+GPU; ~20 GB disk) and internet access: the Franka robot and the cube-stacking scene are streamed from NVIDIA's asset
+server. `gen_isaac_blur.py` replays the LIBERO *test* trajectories, so first build `data/libero_slim`,
+`data/libero_blur_v1/test` and `data/libero_blur_v2/test` (Sections 1.2-1.3).
+
+```bash
+conda create -n isaac python=3.11 -y && conda activate isaac
+pip install "isaacsim[all,extscache]==5.1.0" --extra-index-url https://pypi.nvidia.com
+pip install h5py          # numpy, scipy and OpenCV come with Isaac Sim; do not install huggingface_hub here (it breaks Isaac's click pin)
+```
+
+**Assets.** The two LeIsaac scenes (Lightwheel) are on Hugging Face. Download them with the `hf` CLI from
+the `deblur-eval` environment (Section 3). The Isaac Lab demos come from NVIDIA's asset server:
+```bash
+conda activate deblur-eval
+for s in kitchen_with_orange lightwheel_toyroom; do
+  hf download LightwheelAI/leisaac_env --include "assets/scenes/$s/*" --local-dir data/leisaac_env
+done
+mkdir -p data/isaac_scenes && for s in kitchen_with_orange lightwheel_toyroom; do
+  ln -sfn ../leisaac_env/assets/scenes/$s data/isaac_scenes/$s      # -> data/isaac_scenes/<scene>/scene.usd
+done
+mkdir -p data/isaaclab_stack && wget -O data/isaaclab_stack/dataset.hdf5 \
+  https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/IsaacLab/Mimic/franka_stack_datasets/dataset.hdf5
+```
+
+**Generate** (from the repo root, in the `isaac` environment):
+```bash
+conda activate isaac
+export OMNI_KIT_ACCEPT_EULA=YES
+python datagen/gen_isaac_blur.py --scene kitchen_with_orange --version v2 --n_clips 20
+python datagen/gen_isaac_blur.py --scene lightwheel_toyroom --version v2 --n_clips 20
+python datagen/gen_isaac_stack_blur.py --version v2
+```
+- The first launch builds Isaac Sim's extension and shader caches (~10 min). If it crashes during this first launch,
+  re-run it. Later launches start in ~20 s.
+- Isaac Sim swallows stdout: progress goes to `<out>/progress.log` and `<out>/meta_info_test.txt` is rewritten after
+  every clip. `--version v1` gives the shake-free variant; `--out` changes the output folder.
+- Quick test: `--n_clips 1 --max_frames 4 --max_sub 4` (`gen_isaac_blur.py`) or
+  `--demos demo_0 --max_steps 40 --max_sub 4` (`gen_isaac_stack_blur.py`; clips shorter than 3 frames are skipped).
+
+**Evaluate** like any other set, e.g.
+```bash
+python -m src.eval.run --opt src/config/rgbd_kinfilm.yml \
+    --ckpt_path checkpoints/rgbd_kinfilm_in5_c256_dblur/net_g_latest.pth --depth_dir depth_blur \
+    --datasets data/isaac_kitchen_with_orange_v2/test data/isaac_lightwheel_toyroom_v2/test data/isaaclab_stack_v2/test \
+    --output_dir results/rgbd_kinfilm_in5_c256_dblur/eval_isaac
+```
+
 ## License and acknowledgements
 
 Our code is released under the MIT license (`LICENSE`). The backbone, depth fusion and training framework come from
 [DAVIDE](https://github.com/germanftv/DAVIDE-Benckmark) (Torres et al., ECCV 2024, MIT), built on
 [Shift-Net](https://github.com/dasongli1/Shift-Net) and [BasicSR](https://github.com/XPixelGroup/BasicSR).
 The data generator replays [LIBERO](https://github.com/Lifelong-Robot-Learning/LIBERO) demonstrations in
-[robosuite](https://robosuite.ai)/MuJoCo. Training ran on the Killarney cluster of the Digital Research Alliance of Canada.
+[robosuite](https://robosuite.ai)/MuJoCo; the unseen-scene sets use Isaac Sim, LeIsaac scenes and Isaac Lab. Training ran on the Killarney cluster of the Digital Research Alliance of Canada.
